@@ -1,0 +1,1 @@
+"""Verification contract types."""

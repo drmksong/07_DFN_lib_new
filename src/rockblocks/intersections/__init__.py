@@ -1,0 +1,1 @@
+"""Finite-surface intersection package."""

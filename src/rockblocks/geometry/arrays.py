@@ -1,0 +1,1 @@
+"""Geometry array validation utilities."""

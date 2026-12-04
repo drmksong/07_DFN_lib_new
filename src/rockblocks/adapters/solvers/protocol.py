@@ -1,0 +1,1 @@
+"""Solver adapter protocol."""

@@ -1,0 +1,1 @@
+"""Fracture embedding result types."""

@@ -1,0 +1,1 @@
+"""Application result types."""
