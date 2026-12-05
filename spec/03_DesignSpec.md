@@ -704,11 +704,11 @@ class SurfaceClipResult:
 
 ## 規則
 
-- `surface_ids`を常に2個に制限しない。
-- P0では通常の交差線分は2面に属する。
-- 拡張後は同一幾何に複数の面が関係できる。
-- 交差点の表示座標だけで同一性を決定しない。
-- 点接触と長さを持つ線分を区別する。
+- *`surface_ids`を常に2個に制限しない。*
+- *P0では通常の交差線分は2面に属する。*
+- *拡張後は同一幾何に複数の面が関係できる。*
+- *交差点の表示座標だけで同一性を決定しない。*
+- *点接触と長さを持つ線分を区別する。*
 
 ---
 
@@ -1445,6 +1445,40 @@ class PythonGeometryBackend:
 
 ## P0 필수 구현
 
+## P0 수치 판정 전략 (`float64_residual_guarded`)
+P0의 `PythonGeometryBackend`는 외부 정확 판정·정확 구성 라이브러리를 도입하지 않고, **IEEE 754 `float64` 연산 + 3구간 잔차·조건수 가드(Residual & Conditioning Guard)**를 단일 판정 전략으로 고정한다.
+
+* **기준 공차 참조:** 거리 기준은 $\varepsilon_p = \text{ToleranceConfig.position\_residual\_m}$, 각도 기준은 $\delta_\theta = \text{ToleranceConfig.angle\_rad}$만 명시적으로 사용한다.
+* **공통 3구간 판정 원칙 (불확실 대역 분리):** 경계값 바로 위·아래에서 부동소수점 오차로 참·거짓이 뒤집히는 것을 막기 위해 고정 배수의 불확실 대역(Gray Zone)을 둔다.
+  * **거리 판정:** $d \le \varepsilon_p$이면 일치·접촉, $d > 10\,\varepsilon_p$이면 명확 분리·양의 길이, $\varepsilon_p < d \le 10\,\varepsilon_p$이면 **`UNCERTAIN`**(`UNCERTAIN_GEOMETRIC_PREDICATE`).
+  * **각도·평행성 판정:** $\theta \le 10^{-2}\,\delta_\theta$이면 평행·공선(회전 변환 시 `float64` 반올림 오차 $\sim 10^{-15}$ 흡수), $\theta > \delta_\theta$이면 명확 비평행, $10^{-2}\,\delta_\theta < \theta \le \delta_\theta$이면 **`UNCERTAIN`**(`UNCERTAIN_GEOMETRIC_PREDICATE`).
+* **연산별 필수 잔차·조건수 가드:**
+
+
+- ###  A. 평면 관계(`classify_planes`) 및 교선:
+    * 각도는 $\theta = \operatorname{atan2}(\|\mathbf{n}_1 \times \mathbf{n}_2\|,\, |\mathbf{n}_1 \cdot \mathbf{n}_2|) \in [0, \pi/2]$로 계산한다(`acos` 직접 사용 금지).
+    * $\theta \le 10^{-2}\,\delta_\theta$일 때 원점 간 수직 거리 $d = \max(|(\mathbf{o}_2 - \mathbf{o}_1)\cdot\mathbf{n}_1|,\, |(\mathbf{o}_1 - \mathbf{o}_2)\cdot\mathbf{n}_2|)$에 거리 3구간 규칙을 적용하여 `COPLANAR` / `UNCERTAIN` / `PARALLEL_DISJOINT`를 결정한다. (`intersect_surface_pair`에서는 두 유한 다각형의 모든 정점-평면 거리로 공면·분리 일관성을 재확인한다.)
+    * $\theta > \delta_\theta$(`NONPARALLEL`)일 때 2×2 보조 연립방정식은 두 면 원점의 중점으로 국부 원점을 이동해 풀이한 뒤, 복원된 교선 기준점 $\mathbf{p}_0$의 평면 잔차 $\max(|\mathbf{n}_1\cdot(\mathbf{p}_0-\mathbf{o}_1)|,\, |\mathbf{n}_2\cdot(\mathbf{p}_0-\mathbf{o}_2)|) \le \varepsilon_p$를 검산한다. 초과 시 **`UNCERTAIN`**을 반환한다.
+
+* ### **B. 볼록 다각형과 직선의 교차:** 단위 방향 직선 $\mathbf{q}(t) = \mathbf{p}_0 + t\hat{\mathbf{d}}$(호장 단위 `m`)에 대해 최종 공통 구간 길이 $\Delta t = t_{\max} - t_{\min}$에 거리 3구간 규칙을 적용한다.
+    * $\Delta t < -\varepsilon_p$: 빈 교차 (`SUCCESS`, 빈 결과).
+    * $|\Delta t| \le \varepsilon_p$: 점 접촉 (`PointContact`, 중점의 두 지지 평면 잔차 $\le \varepsilon_p$ 검산).
+    * $\varepsilon_p < \Delta t \le 10\,\varepsilon_p$: 점 접촉과 유한 선분의 경계 모호 구간이므로 **`UNCERTAIN`**.
+    * $\Delta t > 10\,\varepsilon_p$: 정상 교차선분 (`IntersectionTrace`, 양 끝점의 두 지지 평면 잔차 $\le \varepsilon_p$ 검산).
+
+* ### **C. 같은 면의 선분 교차(`intersect_traces`):** 국부 2D 단위 방향 외적 $|c| = |\hat{\mathbf{u}}_1 \times \hat{\mathbf{u}}_2|$에 각도 3구간 규칙을 적용한다. 비평행 교점은 두 선분 구간 투영 잔차와 3D 지지 평면 잔차가 모두 $\le \varepsilon_p$일 때만 승인한다. 공선 중첩 길이가 $\varepsilon_p$를 초과하면 P0 다중 공유 모서리 후보이므로 **`UNSUPPORTED`**, 수직 거리나 중첩 길이가 불확실 대역 $(\varepsilon_p, 10\,\varepsilon_p]$에 들면 **`UNCERTAIN`**을 반환한다.
+
+* ### **D. 세 평면 교점(`solve_three_planes`):**
+    * 큰 좌표(`SV-R02`)에서의 유효숫자 손실을 줄이기 위해 기준 원점 $\mathbf{o}_{\text{ref}} = \frac{1}{3}(\mathbf{o}_1 + \mathbf{o}_2 + \mathbf{o}_3)$으로 이동한 선형계 $A\,\Delta\mathbf{x} = \mathbf{b}'$($A$의 행은 단위 법선 $\mathbf{n}_i$, $b'_i = \mathbf{n}_i\cdot(\mathbf{o}_i - \mathbf{o}_{\text{ref}})$)을 구성하고, $A$의 특잇값 $\sigma_1 \ge \sigma_2 \ge \sigma_3 \ge 0$을 계산한다.
+    * $\sigma_3 \le 10^{-2}\,\delta_\theta\,\sigma_1$ (비독립 퇴화 행렬): 최소제곱해의 최대 평면 잔차 $r_{\text{ls}} \le \varepsilon_p$이면 세 평면이 교선 또는 평면을 공유하는 퇴화 배치이므로 **`UNSUPPORTED`**(`UNSUPPORTED_MULTI_SURFACE_EVENT`), $r_{\text{ls}} > \varepsilon_p$이면 교점이 존재하지 않는 불능 연립방정식이므로 **`FAILED`**를 반환한다.
+    * $10^{-2}\,\delta_\theta\,\sigma_1 < \sigma_3 \le \delta_\theta\,\sigma_1$: 수치적 불량 조건(ill-conditioned)이므로 **`UNCERTAIN`**(`UNCERTAIN_GEOMETRIC_PREDICATE`).
+    * $\sigma_3 > \delta_\theta\,\sigma_1$: 해 $\mathbf{x} = \mathbf{o}_{\text{ref}} + \Delta\mathbf{x}$를 복원한 뒤 실제 3개 평면 잔차 $r_{\max} = \max_{i=1,2,3}|(\mathbf{x} - \mathbf{o}_i)\cdot\mathbf{n}_i|$를 검산하여 $r_{\max} \le \varepsilon_p$이면 **`SUCCESS`**, 초과 시 **`UNCERTAIN`**을 반환한다.
+
+### 수치적 한계 및 후속 확장 경계
+* `float64_residual_guarded` 전략은 P0 지원 범위(단위 정육면체 및 일반 비평행·단순 교차)에서 수치 오차에 의한 조용한 오판을 차단하기 위한 안전 가드이며, 모든 퇴화 배치에 대한 수학적 정확 판정기(Exact Predicate)를 대체하지 않는다.
+* 공차 불확실 대역에 진입한 입력은 임의로 참·거짓 처리하거나 공차를 자동 완화하지 않고 `UNCERTAIN`으로 중단한다.
+* 적응형 정확 판정(Shewchuk predicates) 또는 정확 구성 커널(유리수·대수수 기반 커널)은 P1+(공면 중첩·다중 교차) 또는 P5(`NativeGeometryBackend`) 확장 단계에서 `GeometryBackend` 구현체와 불투명 참조(`GeometryRef`)를 통해 별도 설계·도입한다.
+
 ### A. 지지 평면 교선
 
 두 법선의 외적으로 교선 방향을 구한다.
@@ -1509,13 +1543,14 @@ P0에서 공선 중첩이 예상하지 않은 다중 배치를 뜻하면 미지�
 
 해를 얻었다는 이유만으로 승인하지 않고 잔차를 확인한다.
 
-### E. 단순 다각형 포함 판정
-
-P0 입력은 볼록 다각형이므로 반평면 판정을 사용한다.
-
-추적 결과의 단순 오목 면을 처리할 때는 일반적인 2차원 포함 판정을 별도로 구현한다.
-
-구멍이 있는 면은 P0에서 미지원이다.
+### E. 단순 다각형 포함 판정 (`point_in_surface`)
+P0 입력(볼록 다각형)과 추적 결과(단순 오목 다각형) 모두에 대해 동일한 2단계 2차원 판정을 사용한다.
+1. **경계 근접 사전 판정:** 면의 국부 2D 좌표계에서 점 $\mathbf{p}$와 모든 외곽 변 선분 사이의 최단 거리 $d_{\min}$을 계산한다. $d_{\min} \le \text{ToleranceConfig.position\_residual\_m}$이면 즉시 `0`(경계 위)을 반환한다.
+2. **2D 부호 각도 합(Winding Angle Sum):** $d_{\min} > \text{ToleranceConfig.position\_residual\_m}$이면 CCW 외곽 루프의 각 변 $(\mathbf{v}_i, \mathbf{v}_{i+1})$이 $\mathbf{p}$에서 이루는 부호 각도 $\alpha_i = \operatorname{atan2}((\mathbf{v}_i - \mathbf{p}) \times (\mathbf{v}_{i+1} - \mathbf{p}),\, (\mathbf{v}_i - \mathbf{p}) \cdot (\mathbf{v}_{i+1} - \mathbf{p}))$를 합산하여 $W_{2\text{D}} = \frac{1}{2\pi}\sum_i \alpha_i$를 계산한다.
+   * $|W_{2\text{D}} - 1| \le 10^{-3}$: `+1`(내부) 반환.
+   * $|W_{2\text{D}}| \le 10^{-3}$: `-1`(외부) 반환.
+   * 그 외(수치 붕괴 또는 비단순 루프): `UNCERTAIN` 반환.
+구멍이 있는 면은 P0에서 명시적으로 `UNSUPPORTED`를 반환한다.
 
 ### F. 셸 체적
 
@@ -1527,19 +1562,21 @@ P0 입력은 볼록 다각형이므로 반평면 판정을 사용한다.
 
 ear clipping이 진행되지 않으면 면을 임의 수정하지 않고 실패 반환.
 
-### G. 블록 내부점 판정
+### G. 블록 내부점 판정 (`point_in_block`)
+P0의 블록 내부점 판정은 **광선 교차법을 사용하지 않고**, §7.3 F의 `ear clipping` 삼각분할 결과 위에서 다음 2단계 **경계거리 + 방향성 입체각 합(Generalized Winding Number)** 단일 알고리즘으로 고정한다.
+1. **경계 근접 사전 판정:** 셸을 구성하는 모든 외향 CCW 삼각형 $T_k = (\mathbf{v}_0, \mathbf{v}_1, \mathbf{v}_2)$에 대해 점 $\mathbf{p}$와의 최단 유클리드 거리 $d_k = \operatorname{dist}(\mathbf{p}, T_k)$를 구하고 $d_{\min} = \min_k d_k$를 계산한다.
+   * $d_{\min} \le \text{ToleranceConfig.position\_residual\_m}$이면 정점·모서리·면 경계를 구분하지 않고 즉시 `0`(경계 위)을 반환한다.
+2. **방향성 입체각 합(Van Oosterom–Strackee 공식):** $d_{\min} > \text{ToleranceConfig.position\_residual\_m}$이면 각 삼각형에 대해 $\mathbf{a} = \mathbf{v}_0 - \mathbf{p}$, $\mathbf{b} = \mathbf{v}_1 - \mathbf{p}$, $\mathbf{c} = \mathbf{v}_2 - \mathbf{p}$와 길이 $a = \|\mathbf{a}\|$, $b = \|\mathbf{b}\|$, $c = \|\mathbf{c}\|$를 구하고 입체각 $\Omega_k$를 계산한다.
+   $$\Omega_k = 2 \cdot \operatorname{atan2}\!\Big(\mathbf{a} \cdot (\mathbf{b} \times \mathbf{c}),\; abc + (\mathbf{a}\cdot\mathbf{b})c + (\mathbf{b}\cdot\mathbf{c})a + (\mathbf{c}\cdot\mathbf{a})b\Big)$$
+   정규화 감김수 $W(\mathbf{p}) = \frac{1}{4\pi}\sum_k \Omega_k$와 무차원 판정 허용폭 $\varepsilon_W = 10^{-3}$에 따라 다음과 같이 확정한다.
+   * $|W(\mathbf{p}) - 1| \le \varepsilon_W$: `+1`(내부) 반환.
+   * $|W(\mathbf{p})| \le \varepsilon_W$: `-1`(외부) 반환.
+   * 그 외 모든 값(비폐합 셸, 자기교차, 수치적 판정 불가): 임의 반올림을 금지하고 **`UNCERTAIN`** 반환.
+단, 방향 통일 전의 원시 `Shell`을 판정하는 내부 보조 호출(`ShellGrouper`)에서는 셸의 방향성 체적 부호 $s \in \{+1, -1\}$을 기준으로 $|W_{\text{shell}}(\mathbf{p}) - s| \le \varepsilon_W$일 때 유계 공간 내부로 판정한다.
 
-지원되는 폐합 셸에 대해 검증된 삼각형 기반 내부·외부 판정을 사용한다.
+### H. 클리핑 (`clip_surface_to_block`)
+P0 프로파일에서는 볼록·오목 블록을 구분하지 않고 `clip_surface_to_block()`을 일괄 **`UNSUPPORTED`**로 고정한다. 볼록 블록 한정 클리핑은 P0에서 선택 구현하지 않으며, P3 절리 사후 재배치 단계에서 일반 블록 클리핑과 함께 도입한다.
 
-초기 구현은 방향성 입체각 합 또는 명시적으로 관리되는 광선 교차법 중 하나를 선택하고 문서화한다.
-
-광선이 정점·모서리와 겹치는 경우를 처리하지 못하면 불확실로 반환한다.
-
-### H. 클리핑
-
-P0에서 일반적인 오목 블록에 대한 절리 클리핑을 아직 구현하지 않았다면 `UNSUPPORTED`.
-
-볼록 블록에 제한하여 구현한 경우에는 볼록성 검사를 먼저 수행한다.
 
 ## 수치적 한계
 
@@ -1548,6 +1585,8 @@ P0에서 일반적인 오목 블록에 대한 절리 클리핑을 아직 구현�
 공차 근처의 모호성을 임의로 참·거짓 처리하지 않는다.
 
 정확 판정 전략은 후속 확장의 별도 설계 대상이다.
+
+
 
 ---
 
@@ -1734,7 +1773,7 @@ class SurfaceIntersectionService:
 
 공면이지만 서로 분리된 면은 빈 교차가 가능하다.
 
-공면 면적 중첩은 P0에서 `UNSUPPORTED_COPLANAR_OVERLAP`.
+*공면 면적 중첩은 P0에서 `UNSUPPORTED_COPLANAR_OVERLAP`.*
 
 평행한 모든 면 쌍을 오류로 처리하지 않는다.
 
@@ -2121,86 +2160,91 @@ class BlockTracer:
 
 각 방향성 면 사용은 하나의 국소 체적 측면을 나타낸다.
 
-## 다음 면 선택의 공학적 의미
+## 다음 면(Next Surface)의 명시적 정의
 
-현재 모서리 주위를 단면으로 바라보고, 현재 면과 가장 먼저 만나는 다음 경계면 사이의 체적 구간을 따라간다.
+- **정의:** 현재 셸의 경계를 이루는 기준 방향성 면 사용(`current_face_use`)의 미상쇄 경계 모서리 $\mathbf{e}$를 공유하면서, 기준 면의 바깥 법선($\mathbf{n}_0$) 반대편에 위치한 국소 암반 체적(Interior Rock Volume)을 빈틈없이 이어 닫는 인접 방향성 면 사용(`next_face_use`)을 뜻한다.
+    
+- **공학적 의미:** 현재 모서리 $\mathbf{e}$에 수직인 단면에서 기준 면의 내부 방향 벡터 $\mathbf{r}_0$로부터 암반 내부 공간을 가로질러 회전할 때, 가장 먼저 만나는 경계면의 체적 측면을 선택하는 규칙이다.
+    
 
-단순히 법선 각도의 절댓값이 가장 작은 면을 선택하지 않는다.
+## P0 후보 필터링 및 자기 반전 배제 규칙
 
-## 구체적인 방향 규칙
+미상쇄 방향성 모서리 $\mathbf{e}$에 대해 다음 순서로 유효 후보군을 확정한다.
 
-현재 면 사용의 바깥 법선을 `n0`, 현재 방향성 모서리의 단위 방향을 `e`라고 한다.
+1. **역방향 모서리 일치:** 기본 모서리 `base_edge(e)`의 역방향 모서리($-\mathbf{e}$)를 경계 루프에 포함하는 활성 `FaceUse`만 1차 후보로 수집한다.
+    
+2. **자기 반전 원천 배제(Self-Reversal Exclusion):** 현재 기준 면의 반대 방향 사용 `(current_face_use.face_id, -current_face_use.orientation)`은 각도 계산 전 단계에서 후보군에서 즉시 제외한다. 막다른 내부 절리 끝단 등에서 유일한 후보가 자기 자신인 경우 0두께 칼집(Slit) 블록이 생성되는 것을 원천 차단하기 위함이다.
+    
+3. **P0 다중 공유 모서리 제한:** P0 프로파일(`Capabilities.multi_surface_edges = False`)에서는 하나의 기본 모서리를 3개 이상의 서로 다른 지지 평면이 동시에 공유하는 배치를 지원하지 않는다. 필터링 후 서로 다른 지지 평면 소속 후보가 2개 이상 경합하면 임의로 선택하지 않고 명시적 `UNSUPPORTED`를 반환한다.
+    
 
-현재 면 안쪽으로 향하는 모서리 수직 방향은 다음과 같다.
+## 회전각($\theta$) 계산 및 각도 구간별 P0 판정 기준
 
-```text
-r0 = n0 × e
-```
-
-후보 면은 현재 모서리의 역방향을 사용해야 한다.
-
-후보 면의 바깥 법선을 `ni`라고 하면 후보 면 안쪽 방향은 다음과 같다.
-
-```text
-ri = ni × (-e)
-```
-
-이때:
-
-- `×`는 두 벡터에 수직인 방향을 구하는 외적이다.
-- `r0`, `ri`는 모서리에 수직인 단면에서 각 면이 뻗는 방향이다.
-
-후보 각도는 다음의 시계방향 회전으로 정의한다.
+기준 면의 바깥 법선 $\mathbf{n}_0$, 현재 진행 모서리의 단위 방향 벡터 $\mathbf{e}$, 후보 면의 바깥 법선 $\mathbf{n}_i$에 대해 각 면의 안쪽 수직 벡터를 다음과 같이 정의한다.
 
 ```python
-theta = atan2(
+r0 = cross(n0, e)      # 기준 면 내부로 향하는 단위 수직 벡터
+ri = cross(ni, -e)     # 후보 면 내부로 향하는 단위 수직 벡터
+```
+
+모서리 진행 방향 $\mathbf{e}$를 회전축으로 하여 $\mathbf{r}_0$에서 $\mathbf{r}_i$까지 암반 내부 공간을 가로지르는 회전각 $\theta_i \in [0, 2\pi)$는 다음과 같이 산출한다.
+
+```python
+theta_i = atan2(
     dot(e, cross(ri, r0)),
     dot(r0, ri),
 )
+if theta_i < 0.0:
+    theta_i += 2.0 * pi
 ```
 
-음수이면 `2*pi`를 더해 `[0, 2*pi)` 범위로 정리한다.
+산출된 $\theta_i$는 허용 각도 오차 $\delta_\theta = \text{ToleranceConfig.angle\_rad}$를 기준으로 다음 4개 구간으로 분류하여 판정한다.
 
-0 또는 거의 0인 후보는 공면·중복·퇴화 여부를 별도 판정한다.
+| **각도 구간 (θi​)**                                            | **기하학적 상태**                      | **P0 운영 판정 및 처리 지침**                                                                                                                                                         |
+| ---------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| $[0,\, \delta_\theta)$ 또는 $(2\pi - \delta_\theta,\, 2\pi)$ | **퇴화·중복·영각(Zero-Angle) 쐐기**      | 자기 반전 배제 후에도 이 구간에 후보가 존재할 때, 동일 지지 평면의 공면 중복 패치에 의한 경우 **`UNSUPPORTED`**, 비평행 면 사이의 $\delta_\theta$ 미만 극미세 쐐기인 경우 **`UNCERTAIN`**, 중복 면 등록 등 내부 불변조건 위반인 경우 `FAILED`를 반환한다. |
+| $[\delta_\theta,\, \pi - \delta_\theta)$                   | **볼록 쐐기(Convex Wedge)**          | 정상 후보로 승인한다. 일반 볼록 모서리 전이에 해당한다.                                                                                                                                             |
+| $[\pi - \delta_\theta,\, \pi + \delta_\theta]$             | **공면 연장(Coplanar Continuation)** | 정상 후보로 승인한다. 유한 절리가 면 중간에서 멈춰 동일 평면 위에서 두 면 패치가 이어지는 경우(예: `SV-T01`)에 해당한다.                                                                                                  |
+| $(\pi + \delta_\theta,\, 2\pi - \delta_\theta]$            | **오목 쐐기(Concave Wedge)**         | 정상 후보로 승인한다. 내부 절리 종료 또는 굴착 경계로 인해 암반 안쪽으로 꺾이는 오목 모서리 전이에 해당한다.                                                                                                              |
 
-유효한 양의 각도 중 가장 작은 후보를 선택한다.
+- **최종 선택 규칙:** 위 정상 구간($[\delta_\theta, 2\pi - \delta_\theta]$)에 속하는 유효 후보 중 **$\theta_i$가 가장 작은 후보**를 다음 면으로 선택한다.
+- **동률 및 모호성 결정 규칙:** 두 개 이상의 후보가 $\delta_\theta$ 이내의 각도 차이를 보여 순서를 확정할 수 없는 경우, 입력 ID나 배열 인덱스로 임의 선택하지 않는다. 경합 후보들이 동일 지지 평면(공면) 또는 3개 이상 지지 평면의 동일 모서리 공유로 발생한 구조적 동률이면 `UNSUPPORTED`를, 서로 다른 지지 평면 사이의 수치적 근접($\vert{}\theta_i - \theta_j\vert{} < \delta_\theta$)으로 발생한 동률이면 `UNCERTAIN`을 결정론적으로 반환한다.
+    
 
-현재 면의 반대 방향 사용을 정상적인 다음 면으로 선택하지 않는다.
+## 미상쇄 모서리 선택 우선순위 (탐색 순서 결정론)
 
-이 규칙은 두 면 쐐기, 직육면체, 내부 절리 교차 사례에서 반드시 방향선택 시험을 거쳐야 한다.
+셸 추적 중 `EdgeCancellationBucket`에 여러 개의 미상쇄 모서리가 동시에 남아 있을 때, 탐색 정체(`BLOCK_TRACE_STALLED`)와 경로 분기를 최소화하기 위해 다음 우선순위로 다음 기준 모서리를 선택한다.
 
-현재의 회전각 공식은 구현 후보 규칙이다. 본 문서에 기재되었다는 이유만으로 정확성이 입증된 것으로 간주하지 않는다.
-
-다음 항목을 모두 확인한 뒤 운영 경로에서 사용한다.
-
-1. 현재 면의 바깥 법선 정의.
-2. 현재 모서리의 진행 방향.
-3. 역방향 모서리를 사용하는 후보 면의 방향.
-4. 볼록 쐐기와 오목 쐐기의 구분.
-5. 면의 기준 법선 반전 시 결과의 일관성.
-6. 모서리 방향 반전 시 대응 관계.
-7. 동일 모서리에 여러 면이 만나는 경우의 선택.
-8. 각도 동률과 거의 같은 방향의 처리.
-
-공식과 방향 규칙 사이에 모순이 발견되면 임의의 부호 변경으로 개별 사례만 맞추지 않는다. 규칙을 수정하고 관련 시험 전체를 다시 실행한다.
-
-## 후보 면 선택 절차
-
-현재 셸에 아직 짝지어지지 않은 방향성 모서리가 있을 때 다음 순서를 따른다.
-
-1. 해당 모서리의 역방향을 포함하는 활성 면 사용을 검색한다.
-2. 현재 면의 반대 방향 사용을 후보에서 제외한다.
-3. 이미 현재 셸에서 사용한 면 사용인지 확인한다.
-4. 모서리 주변의 기하적 순환 순서를 계산한다.
-5. 같은 체적 구간을 둘러싸는 다음 면 사용을 선택한다.
-6. 선택한 면 사용의 모든 경계 모서리를 상쇄 버킷에 추가한다.
-7. 미상쇄 모서리 목록을 갱신한다.
-8. 폐합 또는 명시적 실패까지 반복한다.
-
-각도값이 같거나 수치적으로 순서를 확정할 수 없으면 입력 ID로 선택하지 않는다.
-
-- 지원하는 퇴화 처리 규칙이 있으면 해당 규칙을 적용한다.
-- 처리 규칙이 없으면 `UNSUPPORTED` 또는 `UNCERTAIN`을 반환한다.
+1. **1순위 (확정 전이 모서리):** 자기 반전 배제 후 유효 후보 면이 **정확히 1개**만 존재하는 미상쇄 모서리를 최우선으로 처리한다.
+2. **2순위 (다중 후보 모서리):** 유효 후보가 2개 이상인 모서리는 정규화된 위상 순서(모서리 연결 순환 순서)에 따라 일관되게 선택하며, 입력 파일의 원시 ID 문자열에 의존하지 않는다.
+3. **미상쇄 모서리 결정론적 선택:** `EdgeCancellationBucket`에 남은 미상쇄 방향성 모서리 중 다음 우선순위 연산에 따라 다음 기준 모서리 $\mathbf{e}$를 유일하게 확정한다.
+   * **1순위 (확정 전이 모서리):** 자기 반전 배제 후 유효 후보 면 사용이 **정확히 1개**만 존재하는 미상쇄 모서리를 최우선으로 선택한다. (단일 다양체 블록의 정상 경계 모서리는 모두 이 조건에 해당한다.)
+   * **2순위 (정규화된 위상 순환 순서 — Anchored Frontier Loop Walk):** 1순위 모서리가 둘 이상이거나 2순위(다중 후보 모서리)만 남은 경우, 아래 3단계 결정론적 타이브레이커를 순서대로 적용하여 유일한 기준 모서리를 선택한다. 저장된 루프의 0번 인덱스, 입력 `EdgeId`·`FaceId` 문자열, 해시 순회 순서에는 절대 의존하지 않는다.
+     1. **기준 앵커 기반 경계 루프 순환:** 직전에 셸에 추가된 `FaceUse`의 외향 법선 기준 CCW 경계 루프를 따라 아직 상쇄되지 않은 첫 번째 모서리를 선택한다. 이때 순회 시작 앵커는 저장 인덱스가 아니라 다음과 같이 기하·위상적으로 고정한다.
+        * **전이로 편입된 면:** 직전 단계에서 셸과 상쇄 결합한 진입 공유 모서리(`e_in`)의 바로 다음 모서리부터 순회한다.
+        * **셸 추적 시작 시드 면:** 진입 모서리가 없으므로 아래 정규 경계 루프 $L_{\text{fwd}}$의 첫 번째 방향성 모서리($v_{\min} \to v_{\min+1}$)부터 순회한다.
+     2. **셸 편입 순(FIFO Frontier):** 직전 면의 경계 모서리가 모두 상쇄된 경우, 현재 셸에 `FaceUse`가 편입된 선입선출(FIFO) 순서상 가장 먼저 편입된 면으로 이동하여 해당 면의 최초 편입 앵커(`e_in` 또는 시드 면의 $v_{\min} \to v_{\min+1}$)부터 위 1번 루프 순환을 적용한다.
+     3. **방향 정규화 기하 전순서 키(Orientation-Canonical Geometric Total-Order Key):** 동일 우선순위 레벨의 모서리 또는 셸 추적 시작 시드 `FaceUse`를 유일하게 선택해야 할 경우, 무방향 기하 키를 먼저 비교하고 명시적 방향 비트를 후순위로 분리하는 아래 규칙을 적용한다.
+        * **공통 좌표 정규화 및 양자화:**
+          * 부호 있는 0 정규화: `norm_zero(c) = +0.0 if c == 0.0 else float64(c)`
+          * 원시 좌표 튜플: `R(v) = (norm_zero(x), norm_zero(y), norm_zero(z))`
+          * 양자화 좌표 튜플: 격자 간격 $h = \text{ToleranceConfig.position\_residual\_m}$에 대해 $h > 0$이고 비교 대상 집합의 모든 좌표 성분이 $|c| / h \le 2^{52}$일 때 **`q(c) = floor(norm_zero(c) / h + 0.5)`**로 `Q(v) = (q(x), q(y), q(z))`를 계산한다. $h = 0$이거나 $|c| / h > 2^{52}$이면 비교 대상 전체에서 `Q` 성분을 생략하고 `R` 성분만 사용한다.
+          * 정점 전순서 키: `K_V(v) = (Q(v), R(v))` (사전순 비교)
+        * **모서리 전순서 키 (`K_edge(e)`, 방향성 모서리 $v_{\text{start}} \to v_{\text{end}}$):**
+          * $K_V(v_{\text{start}}) == K_V(v_{\text{end}})$이면 영길이 퇴화 모서리 불변조건 위반이므로 **`FAILED`**를 반환한다.
+          * 두 끝점을 $K_V$ 순으로 정렬하여 $(v_{\text{lo}}, v_{\text{hi}})$를 구하고($K_V(v_{\text{lo}}) < K_V(v_{\text{hi}})$), 방향 비트를 `edge_dir_bit = 0`($v_{\text{start}} = v_{\text{lo}}$) 또는 `1`($v_{\text{start}} = v_{\text{hi}}$)로 정의한다.
+          * **무방향 모서리 기하 키:** `(Q(v_lo), Q(v_hi), R(v_lo), R(v_hi))` (방향 반전에 완전 불변)
+          * **최종 유향 모서리 키:** `K_edge(e) = (Q(v_lo), Q(v_hi), R(v_lo), R(v_hi), edge_dir_bit)`
+        * **면 사용(`FaceUse`) 전순서 키 (`K_face_use(u)`, 시드 선택 및 동일 모서리 공유 해소):**
+          * `FaceUse`의 외향 단위 법선 $\mathbf{n}_{\text{use}}$ 기준 CCW 정점 순환 $L = (v_0, \dots, v_{m-1})$에서 $K_V(v)$가 최소인 정점 $v_{\min}$을 구한다. (동일 루프 내 $K_V$가 같은 중복 정점이 존재하면 자기접촉 퇴화 루프이므로 **`FAILED`**를 반환한다.)
+          * $v_{\min}$에서 시작하는 정방향 순환 $L_{\text{fwd}} = (v_{\min}, v_{\min+1}, \dots, v_{\min-1})$과 역방향 순환 $L_{\text{rev}} = (v_{\min}, v_{\min-1}, \dots, v_{\min+1})$을 구성한다.
+          * 시퀀스 키 `S(L) = (tuple(Q(v) for v in L), tuple(R(v) for v in L))`를 표준 사전순(앞 원소부터 비교하며 한쪽이 접두사이면 짧은 시퀀스가 선행)으로 비교하여:
+            * `S(L_fwd) < S(L_rev)`이면 `loop_geom = L_fwd`, `loop_dir_bit = 0`
+            * `S(L_rev) < S(L_fwd)`이면 `loop_geom = L_rev`, `loop_dir_bit = 1`
+          * **무방향 경계 루프 기하 키:** `S(loop_geom)` (시작 정점 순환 및 순회 방향 반전에 완전 불변)
+          * **최종 유향 면 사용 키:** `K_face_use(u) = (S(loop_geom), loop_dir_bit, Q(n_use), R(n_use))`
+        * **최종 잔여 동률 중단 규칙:** `K_edge` 또는 `K_face_use`가 비트 단위까지 완전히 일치하는 서로 다른 후보가 남으면 기하·방향 완전 중복 상태이므로 ID 문자열로 임의 선택하지 않는다. 서로 다른 공면 입력 출처의 중복이면 **`UNSUPPORTED`**, 동일 출처의 내부 중복 생성(불변조건 위반)이면 **`FAILED`**를 결정론적으로 반환한다.
+        * **격자 경계점 해석:** 동일 `float64` 좌표의 순열·명명 변경·루프 시작점 회전·법선 반전에 대해서는 경계점($(k + 0.5)h$)에서도 100% 동일한 키와 물리적 시드 선택을 보장한다. 서로 다른 백엔드 연산의 미세 부동소수점 편차로 경계점 양측이 갈려 탐색 순서만 달라지는 경우는 허용하되, 최종 체적 분할 결과는 불변이어야 한다.
 
 ## 면 사용의 중복 방지
 
@@ -2370,24 +2414,18 @@ class ShellGrouper:
 9. 지원 프로파일 확인.
 10. 결과 반환.
 
-## 내부 대표점 구성 원칙
+## 내부 대표점 구성 원칙 (P0 확정 알고리즘)
+다음 값을 검증 없이 내부점으로 절대 사용하지 않는다: 모든 정점의 평균, 경계면 중심의 평균, 경계 상자의 중심, 임의의 절리 교점.
 
-다음 값을 검증 없이 내부점으로 사용하지 않는다.
+P0에서는 다음 **결정론적 내향 법선 이진 축소 탐색(Deterministic Inward-Normal Halving)**으로 단일 고정한다.
+1. **방향성 체적 확인:** `measure_shell()`로 방향성 체적 $V$를 계산한다. $|V| \le \text{ToleranceConfig.degenerate\_volume\_m3}$이면 유효 유계 영역을 확정할 수 없으므로 `UNCERTAIN`을 반환한다. 유계 공간 내부를 향하는 방향 부호를 $s = +1$($V > 0$) 또는 $s = -1$($V < 0$)로 설정한다.
+2. **삼각형 결정론적 정렬:** 셸의 모든 면을 `ear clipping`으로 삼각분할한 뒤, 면적 $A_k \le \text{ToleranceConfig.degenerate\_area\_m2}$인 퇴화 삼각형을 제외하고 **면적 내림차순**으로 정렬한다. 면적 동률 시 삼각형 세 정점의 정규 기하 키(`K_V` 오름차순)로 유일하게 정렬한다.
+3. **내향 오프셋 후보 생성 및 교차 검증:** 정렬된 삼각형 $T_k$마다 무게중심 $\mathbf{c}_k = \frac{1}{3}(\mathbf{v}_0 + \mathbf{v}_1 + \mathbf{v}_2)$, 내접원 반지름 $r_{\text{in},k} = \frac{2A_k}{P_k}$, 내향 단위 법선 $\mathbf{n}_{\text{in},k} = -s \cdot \mathbf{n}_{\text{use},k}$를 구한다.
+   * 초기 오프셋 $t_0 = \min(0.25\, r_{\text{in},k},\; 0.25\, L_{\text{bbox}})$($L_{\text{bbox}}$는 셸 AABB 최단 축 길이)에서 시작하여 $t_m = t_0 \cdot 2^{-m}$ ($m = 0, 1, \dots, 40$)을 순차 시도한다.
+   * 하한 $t_{\min} = \max(4 \cdot \text{ToleranceConfig.position\_residual\_m},\; 10^{-12}\text{ m})$ 미만으로 줄어들면 다음 삼각형으로 넘어간다.
+   * 후보점 $\mathbf{p}_m = \mathbf{c}_k + t_m \mathbf{n}_{\text{in},k}$에 대해 §7.3 G의 경계거리 및 입체각 합 판정을 수행하여, $d_{\min}(\mathbf{p}_m, \partial S) > \text{ToleranceConfig.position\_residual\_m}$이면서 $|W_{\text{shell}}(\mathbf{p}_m) - s| \le 10^{-3}$을 만족하는 **첫 번째 후보점**을 해당 셸의 `interior_point_xyz_by_shell`로 확정한다.
+1. **안전 중단:** 모든 삼각형에서 검증된 내부점을 찾지 못하면 임의 좌표를 반환하지 않고 **`UNCERTAIN`**으로 종료한다.
 
-- 모든 정점의 평균.
-- 경계면 중심의 평균.
-- 경계 상자의 중심.
-- 계산 중 얻은 임의의 절리 교점.
-
-오목 형상에서는 이러한 점이 외부에 있을 수 있다.
-
-내부점 구성은 다음과 같은 검증 가능한 방법을 사용한다.
-
-- 검증된 고체 분해 결과의 내부점.
-- 경계 삼각형 근방에서 생성한 후보점과 내부 판정의 조합.
-- 별도로 검증된 기하 백엔드의 내부점 구성 기능.
-
-후보점의 생성과 내부 여부 판정을 구분한다.
 
 ## P0 제한
 
