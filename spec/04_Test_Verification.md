@@ -1,28 +1,21 @@
 
-선생님, 아래 문서는 **구현 코드의 기능 테스트(Test)**와 **전체 시스템의 정확성·강건성 검증(Verification)**을 분리했습니다.
-
-각 사례에는 가능한 한 **입력 좌표, 기대 블록 수·체적·인접성, 적용 프로파일, 실패 조건**을 명시했습니다. 아직 지원하지 않는 기능은 **‘미지원 처리를 올바르게 하는 시험’과 ‘기능 구현 후 통과해야 하는 검증’을 구분**하여, 미지원 반환만으로 연구 목표를 달성한 것으로 처리하지 않도록 했습니다.
-
-아래 내용을 **`04_test_and_verification.md`**로 저장하시면 됩니다.
-
-
 # 04. Test and Verification
 ## 구현 기능 테스트와 전체 시스템 정확성·강건성 검증 명세
 
 - 문서 ID: RB-04
-- 문서 버전: 0.2.0
-- 문서 상태: 구현·검증 계약 초안
-- 대응 코드베이스: RB-02 v0.2.0
-- 대응 상세 설계: RB-03 v0.2.0
+- 문서 버전: 0.2.1
+- 문서 상태: P0 구현·검증 재점검 기준본
+- 대응 코드베이스: RB-02 v0.2.1
+- 대응 상세 설계: RB-03 v0.2.1
 - 패키지 이름: `rockblocks`
 - 기준 문헌: Tian et al. (2026), Chapter 3
 
 관련 문서:
 
-- `01_spec.md`
-- `02_codebase_structure.md`
-- `03_design_spec.md`
-- `04_test_and_verification.md`
+- `01_System_Specification.md`
+- `02_Codebase_Structure.md`
+- `03_DesignSpec.md`
+- `04_Test_Verification.md`
 
 ---
 
@@ -721,18 +714,20 @@ x = 1
 - PARALLEL_DISJOINT.
 - 빈 교차의 정상 처리.
 
-## UT-GEO-005 — 공면 중첩
-
-동일 평면의 겹치는 두 유한 다각형.
+## UT-GEO-005 — 공면 관계 (면적 중첩·변 접촉·점 접촉·명확 분리)
+동일 평면($z = 0$) 위의 두 유한 볼록 다각형에 대해 다음 4가지 배치를 시험한다($\varepsilon_p = \text{position\_residual\_m}$).
+*  **사례 A (면적 중첩):** $[0, 1] \times [0, 1]$과 $[0.5, 1.5] \times [0, 1]$ ($d_{\text{2D}} = 0$).
+*  **사례 B (변 접촉, `SV-C04` 대응):** $[0, 1] \times [0, 0.5]$와 $[0, 1] \times [0.5, 1]$ ($d_{\text{2D}} = 0$).
+*  **사례 C (점 접촉):** $[0, 1] \times [0, 1]$과 $[1, 2] \times [1, 2]$ ($d_{\text{2D}} = 0$).
+*  **사례 D (명확 분리, `SV-C03` 대응):** $[0, 1] \times [0, 0.499]$와 $[0, 1] \times [0.501, 1]$ ($d_{\text{2D}} = 2 \times 10^{-3}\text{ m} > 10\,\varepsilon_p$).
 
 P0 기대:
+*  사례 A, B, C: 공면 통합이 필요한 접촉·중첩이므로 모두 명시적 `OperationStatus.UNSUPPORTED` 및 `UNSUPPORTED_COPLANAR_OVERLAP` 진단을 반환한다. 빈 교차 `SUCCESS` 금지.
+*  사례 D: 실제 암교 보존 대상이므로 빈 교차 `OperationStatus.SUCCESS`를 반환한다.
 
-- 명시적 UNSUPPORTED.
-- 빈 교차 성공 금지.
-
-확장 기대:
-
-- 공통 면 영역과 복수 출처 기록.
+확장 기대(P1):
+*  사례 A: 공통 면 영역과 복수 출처 기록.
+*  사례 B, C: 공면 배열의 공유 모서리·정점 위상을 일관되게 통합.
 
 ## UT-GEO-006 — 유한 범위 제한
 
@@ -783,15 +778,53 @@ z = 0.75
 - 오목 L자 단일 셸: 정점 평균(외부 영역) $\to$ `-1`, 오목 다리 내부점 $\to$ `+1`.
 - 결함 셸(한 면이 누락된 열린 정육면체): 중심점 입력 시 `+1`이나 `-1`을 임의 반환하지 않고 **`UNCERTAIN`** 반환 확인.
 
-## UT-GEO-011 — 수치 판정 불확실 대역(Gray Zone) 및 잔차 가드
-입력 (기본 공차 $\varepsilon_p = 10^{-10}\text{ m}$, $\delta_\theta = 10^{-10}\text{ rad}$):
-*  **사례 1 (거의 평행한 두 평면):** 법선 사잇각 $\theta = 5 \times 10^{-11}\text{ rad}$($10^{-2}\delta_\theta < \theta \le \delta_\theta$).
-*  **사례 2 (미세 분리 평행 평면):** 평행 두 평면의 간격 $d = 5 \times 10^{-10}\text{ m}$($\varepsilon_p < d \le 10\varepsilon_p$).
-*  **사례 3 (불량 조건 세 평면):** 두 평면이 예각 $\theta = 5 \times 10^{-11}\text{ rad}$으로 거의 평행하고 세 번째 평면이 직교하는 배치.
-*  **사례 4 (회전 불변 평행 평면):** `SV-R03` 회전 행렬을 적용한 실제 평행 분리 두 평면($\theta \sim 10^{-15}\text{ rad}$, $d = 1\text{ m}$).
+## UT-GEO-011 — 수치 판정 불확실 대역(Gray Zone) 및 잔차·조건수 가드
+적용 설정:
+*  P0 기본 공차: $\varepsilon_p = \text{position\_residual\_m} = 10^{-10}\text{ m}$, $\delta_\theta = \text{angle\_rad} = 10^{-10}\text{ rad}$.
+*  거리 불확실 대역: $(\varepsilon_p,\, 10\,\varepsilon_p] = (10^{-10},\, 10^{-9}]\text{ m}$.
+*  각도·특잇값 불확실 대역: $(10^{-2}\,\delta_\theta,\, \delta_\theta] = (10^{-12},\, 10^{-10}]\text{ rad}$.
+
+입력 및 대상 연산:
+*  **사례 1 (거의 평행한 두 평면 — `classify_planes`):**
+   *  평면 A: 원점 $(0, 0, 0)$, 법선 $(0, 0, 1)$.
+   *  평면 B: 원점 $(0, 0, 0)$, 법선 $(\sin\theta, 0, \cos\theta)$, $\theta = 5 \times 10^{-11}\text{ rad}$.
+*  **사례 2 (미세 분리 평행 평면 — `classify_planes`):**
+   *  평면 A: $z = 0$, 평면 B: $z = 5\,\varepsilon_p = 5 \times 10^{-10}\text{ m}$ (동일 법선 $(0, 0, 1)$).
+*  **사례 3 (불량 조건 세 평면 — `solve_three_planes`):**
+   *  평면 A: $x = 0$, 법선 $(1, 0, 0)$.
+   *  평면 B: $(\cos\theta)\,x + (\sin\theta)\,y = 10^{-3}$, 법선 $(\cos\theta, \sin\theta, 0)$, $\theta = 5 \times 10^{-11}\text{ rad}$ ($\sigma_3 / \sigma_1 \approx 2.5 \times 10^{-11}$).
+   *  평면 C: $z = 0$, 법선 $(0, 0, 1)$.
+*  **사례 4 (회전 불변 평행 평면 — `classify_planes`):**
+   *  평행 분리 두 평면($z = 0$, $z = 1$)의 원점과 법선에 `SV-R03` 고정 회전 행렬($z$축 $30^\circ$ 후 $x$축 $20^\circ$)을 동일하게 적용 ($\theta \sim 10^{-15}\text{ rad} \le 10^{-2}\,\delta_\theta$, $d = 1\text{ m}$).
+*  **사례 5 (평면 이탈 및 블록 경계 근접 불확실 대역 — `point_in_surface`, `point_in_block`):**
+   *  **5a (`point_in_surface`):** $z = 0$ 위 단위 정사각형 $[0, 1]^2$에 대해
+      *  지지 평면 이탈 점: $\mathbf{p} = (0.5,\, 0.5,\, 5\,\varepsilon_p)$ ($d_{\text{plane}} = 5\,\varepsilon_p$).
+      *  평면 위 외곽 변 근접 점: $\mathbf{p} = (0.5,\, -5\,\varepsilon_p,\, 0.0)$ ($d_{\text{plane}} = 0$, $d_{\text{edge}} = 5\,\varepsilon_p$).
+   *  **5b (`point_in_block`):** 단위 정육면체 $[0, 1]^3$에 대해
+      *  경계 근접 내부 측 점: $\mathbf{p} = (0.5,\, 0.5,\, 5\,\varepsilon_p)$ ($d_{\min} = 5\,\varepsilon_p$).
+      *  경계 근접 외부 측 점: $\mathbf{p} = (0.5,\, 0.5,\, -5\,\varepsilon_p)$ ($d_{\min} = 5\,\varepsilon_p$).
+
 기대:
-*  사례 1, 2, 3: 임의로 `PARALLEL_DISJOINT`, `COPLANAR`, 또는 임의 교점을 반환하지 않고 **`UNCERTAIN`**(`UNCERTAIN_GEOMETRIC_PREDICATE`)을 반환한다.
-*  사례 4: `float64` 회전 오차를 흡수하여 정상적으로 **`PARALLEL_DISJOINT`**를 반환한다.
+*  사례 1, 2: `OperationResult.ok(PlaneRelation.UNCERTAIN)`를 포함해 `COPLANAR`, `PARALLEL_DISJOINT`, `NONPARALLEL` 중 하나로 임의 판정하지 않고 `OperationStatus.UNCERTAIN` 및 `UNCERTAIN_GEOMETRIC_PREDICATE` 진단을 반환한다.
+*  사례 3: 임의 교점을 반환하거나 `SUCCESS` 처리하지 않고 `OperationStatus.UNCERTAIN` 및 `UNCERTAIN_GEOMETRIC_PREDICATE` 진단을 반환한다.
+*  사례 4: `float64` 회전 반올림 오차를 흡수하여 `OperationStatus.SUCCESS`와 `PlaneRelation.PARALLEL_DISJOINT`를 정상 반환한다.
+*  사례 5a, 5b: `-1`, `0`, `+1` 중 하나로 임의 확정하지 않고 모두 `OperationStatus.UNCERTAIN` 및 `UNCERTAIN_GEOMETRIC_PREDICATE` 진단을 반환한다.
+*  명확한 평면 이탈점 $d_{\text{plane}} > 10\,\varepsilon_p$에 대해서는 `point_in_surface`가 `OperationStatus.SUCCESS`와 `-1`을 반환하는 별도 경계 사례를 포함한다.
+
+## UT-GEO-012 — 국소 원점 이동 체적 및 회전·평행이동 불변성
+
+입력:
+
+- SV-T05 기준 분할과 4개 기대 블록 체적.
+- z축 $30^\circ$ 회전 후 x축 $20^\circ$ 회전.
+- 추가 평행이동은 $\|\mathbf{x}\|_\infty \le 10^4\text{ m}$을 만족하며 가능한 한 상한에 가깝게 구성한다.
+
+기대:
+
+- `measure_shell`과 `ShellGrouper`의 방향성 체적이 동일한 국소 기준 정점 이동식을 사용한다.
+- 절대좌표 크기에 따라 체적 합 오차가 `ToleranceConfig.volume_comparison_*`를 초과하지 않는다.
+- 각 블록 체적과 총 체적이 변환 전 기대값과 공차 내에서 일치한다.
+- 실패할 경우 후보 생성만 통과했다고 승인하지 않고 `system.volume_balance` 실패를 보고한다.
 
 ---
 
@@ -919,7 +952,8 @@ A–B와 B–A 관계가 하나의 공통 교차 기하를 사용해야 한다.
 
 P0 기대:
 
-- 명시적 미지원 또는 불확실.
+- 정확히 4개 이상의 지지 면이 한 정점에서 만나는 것이 판정되면 반드시 `OperationStatus.UNSUPPORTED` 및 `UNSUPPORTED_MULTI_SURFACE_EVENT`를 반환한다.
+- 해당 사건을 구성하는 수치 판정 자체가 $(\varepsilon_p, 10\,\varepsilon_p]$ 불확실 대역에 있으면 `OperationStatus.UNCERTAIN`을 반환한다.
 - 서로 다른 세 면 조합을 별개 정점으로 남긴 채 정상 진행 금지.
 
 확장 기대:
@@ -1043,6 +1077,21 @@ P0 기대:
 
 - 정상 면으로 승인하지 않음.
 
+## UT-FAC-006 — bounded arrangement의 exterior complement
+
+입력:
+
+- 원래 `PolygonRegion`은 hole이 없는 유한 볼록 영역.
+- 내부 trace가 영역을 여러 bounded positive patch로 분할.
+- boundary walk 결과에 unmatched negative orientation loop가 하나 생성되는 배치.
+
+기대:
+
+- negative 방향성 모서리가 positive patch들의 반대 방향으로 완전 상쇄되는지 검사.
+- 모든 루프 정점과 경계 선분이 원래 outer loop 내부 또는 경계에 있는지 검사.
+- 두 조건을 모두 만족하면 negative loop를 exterior complement로 제외하고 positive patch만 `FacePatch`로 반환.
+- 상쇄·포함 조건을 검증하지 못하면 hole 또는 비단순 arrangement로 오판하여 정상 진행하지 않음.
+
 ---
 
 # 7.10 면 정리와 셸 추적
@@ -1101,14 +1150,14 @@ P0 기대:
 - 지정한 체적 측면의 다음 면 선택.
 - 법선과 모서리 반전에 대한 일관성.
 
-## UT-BLK-002 — 각도 동률
+## UT-BLK-002 — 각도 동률 분류
 
-순환 순서를 안정적으로 정할 수 없는 후보.
+구조적 동률과 수치적 동률을 구분하기 위한 상위 범주이다. 단일 상태 기대는 아래 `002a`와 `002b`로 고정한다.
 
 기대:
 
 - 입력 ID에 의한 임의 선택 없음.
-- 미지원 또는 불확실 반환.
+- 상태 경계를 `UT-BLK-002a` 또는 `UT-BLK-002b`에서 명시적으로 검증.
 
 ## UT-BLK-002a — 구조적 각도 동률 (공면·다중 면 공유) 
 - 입력: 
@@ -1180,7 +1229,7 @@ P0 기대:
 *  **사례 3 (최종 완전 동률):** 1~3차 기하 키(모서리, 법선, 전체 경계 루프)가 비트 단위로 완전히 일치하는 중복 후보 배치 (공면 타 출처 중복 / 동일 출처 내부 중복 각각 구성).
 기대:
 *  사례 1: 2차 원시 `float64` 키로 유일한 모서리를 결정론적으로 선택하며, ID·순서 반전 시에도 결과가 일치한다.
-*  사례 2: 3차 면 기하 보조 키(법선 $\to$ 전체 루프)로 유일한 시드 `FaceUse`를 선택한다.
+*  사례 2: 확정된 `K_face_use(u) = (S(loop_geom), loop_dir_bit, Q(n_use), R(n_use))` 순서, 즉 전체 루프 기하 $\to$ 방향 비트 $\to$ 법선 양자화/원시 키로 유일한 시드 `FaceUse`를 선택한다.
 *  사례 3: 입력 ID 폴백을 절대 사용하지 않고, 타 출처 공면 중복은 반드시 **`UNSUPPORTED`**, 내부 중복 불변조건 위반은 반드시 **`FAILED`**를 반환한다.
 
 ## UT-BLK-005d — 모서리 방향 반전 및 루프 시작점·방향 변경에 대한 키 불변성
@@ -1441,6 +1490,29 @@ volume(B) = 0.4
 기대:
 
 - 필수 기록 실패를 성공으로 숨기지 않음.
+
+## UT-ART-004 — P0 JSON 직렬화 규격 (`artifact_schema_version`, `NaN` 금지, 타입 변환)
+
+입력:
+*  정상 구조화 payload(`Enum`, 실행 루트 내부 상대 `Path`, `NewType` 식별자 포함).
+*  `float("nan")`, `float("inf")`, `float("-inf")`를 포함한 비유한 payload.
+*  `numpy.ndarray`를 직접 값으로 포함한 payload.
+기대:
+*  정상 payload 저장 후 UTF-8 JSON으로 재파싱 시 최상위 `artifact_schema_version == "p0.v1"`이 존재하고, `Enum`은 `.value` 문자열, `Path`는 POSIX 상대 경로 문자열로 직렬화된다.
+*  `NaN`, `+inf`, `-inf`가 포함된 payload는 `allow_nan=False` 규격에 따라 저장을 거부한다(조용히 `NaN` 문자열이나 `null`로 치환 금지).
+*  `numpy.ndarray`를 JSON 목록으로 임의 직렬화하지 않고 거부하며, `.npz` 파일과 `array_ref` 참조 방식을 강제한다.
+
+## UT-ART-005 — P0 NPZ 배열 저장 규격 (`dtype` 강제, `pickle` 금지, 참조 일관성)
+
+입력:
+*  `float64` 좌표 배열과 `int64` 연결 인덱스 배열을 담은 매핑.
+*  `dtype=object` 배열을 포함한 매핑.
+*  체크포인트 JSON(`checkpoints/<stage>.json`)과 대응 NPZ(`checkpoints/<stage>.npz`) 쌍.
+기대:
+*  정상 배열은 `.npz` 파일로 저장되며 `np.load(..., allow_pickle=False)`로 오류 없이 복원되고, 원래 `dtype` (`float64`, `int64`)과 `shape`가 정확히 보존된다.
+*  `dtype=object` 배열은 `pickle` 직렬화를 허용하지 않고 명시적으로 거부한다.
+*  JSON의 `array_ref`가 가리키는 `.npz` 상대 경로와 배열 키가 실제 파일에 존재하며, 쓰기 중 오류가 발생해도 기존 정상 파일이 부분 손상되지 않는다(원자적 교체).
+
 
 ## UT-API-001 — 재구성 성공의 의미
 
@@ -2010,6 +2082,8 @@ g = 1e-6
 
 P0에서는 공면 관계 처리 능력에 따라 명시적 미지원이 가능하다.
 
+단, 패치 사이 간극이 $g > 10\,\varepsilon_p$인 명확 분리 사례는 `intersect_traces`/`intersect_surface_pair` 관점에서 기존 공면 접촉이 아니므로 빈 교차 `OperationStatus.SUCCESS`여야 한다. 이 결과와 전체 `SV-C03`의 P0 판정은 분리하여 기록한다.
+
 미지원 처리를 RQ3 달성으로 보고하지 않는다.
 
 # SV-C04 — 암교 통로의 폐쇄
@@ -2210,6 +2284,7 @@ ID 문자열의 사전순으로 기하 결정을 내리는 구현을 검출한�
 - 역이동 후 원래 분할과 동등.
 - 개별 체적·총 체적 불변.
 - 인접 그래프 불변.
+- 회전 변형과 결합한 경우에도 `measure_shell`/`ShellGrouper`가 국소 원점 이동 체적으로 같은 결과를 생성하는지 확인한다.
 
 # SV-R02 — 큰 좌표 평행이동
 
@@ -2230,6 +2305,12 @@ ID 문자열의 사전순으로 기하 결정을 내리는 구현을 검출한�
 
 불확실성을 감추지 않는다.
 
+### SV-R02 — 큰 좌표 평행이동 (P0 경계 보완)
+* **P0 적용 범위:** 작업 원점 이동(origin shift)이 Gate E(P1)에 포함되므로, P0 Gate D에서는 `extension` 마커로 분리한다.
+* **P0 계약 확인:** P0에서 대좌표 입력을 실행할 경우, 공차를 임의로 키우지 않으며 부동소수점 잔차 기준을 초과하면 잘못된 분할을 승인하는 대신 `UNCERTAIN`으로 중단해야 한다.
+* **Gate E(P1) 확장 기대:** 명시적 작업 원점 이동 및 역변환 `ChangeRecord` 기록 후 단위 정육면체와 동등한 체적 분할 승인.
+
+
 # SV-R03 — 회전
 
 고정 회전 행렬을 사용한다.
@@ -2248,6 +2329,11 @@ z축 30도 회전 후 x축 20도 회전
 - 체적 불변.
 - 인접성 불변.
 - 입력 순서에 따른 추가 변화 없음.
+
+P0 Gate D 보완:
+
+- SV-T05를 z축 30도 회전 후 x축 20도 회전하고, 추가로 좌표 성분을 $9 \times 10^3\text{ m}$ 이하로 이동한다.
+- 변환 후 $\|\mathbf{x}\|_\infty \le 10^4\text{ m}$이면 반드시 승인 가능한 결과를 생성해야 하며, 공차 확대나 P1 origin shift 없이도 체적 합 검증이 통과해야 한다.
 
 # SV-R04 — 크기 변화
 
@@ -2272,7 +2358,9 @@ z축 30도 회전 후 x축 20도 회전
 
 하나의 절대 공차로 모든 배율의 통과를 강제하지 않는다.
 
----
+### SV-R04 — 크기 변화 (P0 공차 적용 보완)
+* **P0 실행 방식:** 배율 $s \in \{10^{-3}, 1, 10^3\}$ 각각에 대해 테스트 픽스처가 차원 비례 규칙($L^1, L^2, L^3$, 각도·상대체적 무차원 유지)으로 `ToleranceConfig`를 명시 생성하여 전달한다.
+* **P0 합격 조건:** 세 배율 모두에서 동일 블록 개수·인접 그래프를 유지하고, 길이($\propto s$)·면적($\propto s^2$)·체적($\propto s^3$) 비례 관계와 필수 검증 통과를 확인한다.
 
 # 16. 절리 사후 재배치 Verification
 
@@ -2479,13 +2567,17 @@ x = 0.6
 
 # SV-B03 — 의미가 다른 수치 판정
 
-정확 판정 백엔드와 부동소수점 백엔드가 경계 사례에서 다르게 응답하면 다음을 기록한다.
-
-- 실제 입력 기하.
-- 각 판정 방법.
-- 불확실성.
-- 차이가 체적 분할에 미치는 영향.
-
+* **적용 게이트 및 표식:** **Gate E(정확 판정 백엔드 도입 시) / Gate G(C++ 백엔드 도입 시)** 확장 시험 (`@pytest.mark.system_verification`, `@pytest.mark.extension`).
+* **P0 실행 정책 (`SKIPPED`):** P0 프로파일은 `PythonGeometryBackend`(`float64_residual_guarded`) 단일 백엔드만 지원하므로, 비교 대상 정확 판정 백엔드가 등록되지 않은 P0 단계에서는 실행하지 않고 **`SKIPPED`**로 보고한다(명시 사유: `"P0 단일 백엔드 프로파일: 비교용 정확 판정 백엔드 미도입"`).
+  * `pytest -m p0` 실행 대상에는 포함하지 않는다.
+  * §23 보고 형식의 `SKIPPED 수와 이유`에 위 사유를 명시적으로 기록하며, `SKIPPED`를 백엔드 동등성 통과로 해석하지 않는다.
+* **확장 단계 기대 (정확 판정 백엔드 등록 이후 활성화):**
+  정확 판정 백엔드와 부동소수점 백엔드가 경계 사례(예: `UT-GEO-011` 불확실 대역 사례, `SV-C03` 미세 암교, `SV-D01`·`SV-D02` 다중 교차)에서 다르게 응답하면 다음을 산출물에 기록한다.
+  *  실제 입력 기하.
+  *  각 판정 방법 (`float64_residual_guarded` vs 정확 판정·구성 커널).
+  *  불확실성 (`UNCERTAIN` 반환 여부 및 잔차·조건수 증거).
+  *  차이가 체적 분할에 미치는 영향.
+  *  부동소수점 백엔드가 불확실 경계에서 정확 판정 결과와 반대되는 잘못된 분할을 `SUCCESS`로 승인하면 실패다(`UNCERTAIN` 중단만 허용).
 정확 판정과 근사 판정을 단순 성능 교체로만 취급하지 않는다.
 
 # SV-B04 — 메모리 계약
@@ -2698,10 +2790,17 @@ C++ 도입 후 검사한다.
 - 독립 누락·중첩 검사.
 - P0 기준 사례의 필수 검사 통과.
 - 입력 순서·방향 변형.
+- `SV-R01`, `SV-R03`, `SV-R04` 필수 통과.
+- `SV-R02`는 P0 좌표 상한 밖의 `extension` 계약 시험으로서 무승인 `UNCERTAIN` 또는 명시적 범위 거부를 검증.
+- P0 좌표 상한 내 회전+대좌표 이동에서 `measure_shell`과 독립 reference-cell 체적이 공차 내 일치.
+- `UT-BLK-002a/b`, `UT-BLK-005a~d`, `UT-VTX-004`의 결정론·상태 경계 통과.
+- `UT-GEO-012`, `UT-FAC-006`의 국소 원점 체적 및 exterior-complement 분류 통과.
 
 필수 검사 미구현으로 승인할 수 없다면 Gate D는 미완료다.
 
 검증 프로파일을 몰래 축소하여 완료 처리하지 않는다.
+
+기준 사례 전체가 한 번 통과했다는 사실만으로 Gate D를 완료하지 않는다. 위 변형·결정론·국소 원점 체적 시험을 모두 실행한 뒤 문서, 구현, 시험 상태를 함께 갱신한다.
 
 ## Gate E — 강건성 연구
 

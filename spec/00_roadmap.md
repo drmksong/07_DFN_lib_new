@@ -1,0 +1,207 @@
+## P0 — 기본 구현
+
+상태: P0 Gate D 구현·시스템 합격 검증 완료 (2026-12-06 22:49 +0900)
+
+상세 계획은 [2026-12-06 P0 구현 계획](./2026-12-06/P0_ImplementationPlan.md)을 따른다.
+
+### P0 구현 단계
+
+| 단계 | 구현 범위 | 선행 단계 | 필수 합격 기준 |
+|---|---|---|---|
+| P0-01 | 시험 기반·도메인 계약·설정·공통 반환형 | 없음 | Gate A PASS; 원본 불변성, 배열/단위 규칙, OperationResult 시험 PASS |
+| P0-02 | Python 기하 백엔드 P0 연산 | P0-01 | 면 교차, 선분 교차, 세 평면 교점, 포함 판정과 수치 가드 시험 PASS |
+| P0-03 | 교차선분망·정점·모서리·면 추적 기반 | P0-02 | TraceNetwork, EdgeNetwork, FaceTracer와 면 면적 시험 PASS |
+| P0-04 | dead-end 정리·면 정리·셸 추적·영역 분류 | P0-03 | 면 선택과 셸 추적 시험 PASS; SV-T00~T05 후보 생성 PASS |
+| P0-05 | 운영 검증기·독립 기준 분할·승인 게이트 | P0-04 | 누락·중첩·폐합·검증 미실행 차단 시험 PASS |
+| P0-06 | 표준 파이프라인·공개 API·실행 산출물 | P0-05 | 공개 흐름에서 후보와 승인 구분; manifest/검증 보고서 실제 파일 생성 PASS |
+| P0-07 | P0 전체 합격 검증 | P0-06 | SV-T00~T06, SV-R01/R03/R04, 결정론 키, P0 좌표 상한 내 국소 원점 체적 시험 PASS |
+
+### P0 고정 범위
+
+- 볼록 암반 외피와 단순 볼록 다각형 유한 절리
+- 일반 비평행 교차와 명확한 평행 분리
+- 세 개 이하 지지 평면으로 정의되는 교차 정점
+- 하나의 경계 셸로 표현 가능한 블록
+- `float64_residual_guarded` 수치 전략
+- 방향성 입체각 합 기반 블록 내부점 판정
+- 회전각 기반 면 선택과 결정론적 전순서 키
+- JSON + NPZ 실행 산출물
+- 필수 검사를 모두 PASS한 경우에만 승인
+
+### P0 제외 범위
+
+- 공면 면적 중첩과 다중 교차
+- 오목 입력 면과 내부 구멍
+- 복수 셸
+- 원본 절리 재배치
+- 굴착과 해석기 연동
+- 해석적 원판·타원판
+- 선택적 C++ 백엔드
+
+기준 문서:
+
+- [P0 구현 범위](./03_DesignSpec.md)
+- [P0 시험 게이트](./04_Test_Verification.md)
+- [P0 코드 구조](./02_Codebase_Structure.md)
+
+
+## P1 — 공면·다중 교차·강건성
+
+**우선 결정**
+
+- 공면 다각형 분할 방식
+  - 면적 중첩을 어떤 면 패치로 분할할지
+  - 공면 변 접촉과 점 접촉 처리
+- 다중 교차 처리
+  - 4개 이상 지지 평면이 한 점에서 만나는 경우
+  - 세 개 이상 지지 평면이 한 선을 공유하는 경우
+- 정점 통합 정책
+  - 동일 교차점의 대표점 선택
+  - 근접 사건 병합 기준
+  - 입력 보존 모드에서 허용할 통합 범위
+- 정확 판정·구성 커널 도입 방식
+  - 적응형 정확 술어 또는 유리수 기반 커널
+  - 일반 볼록 연산과 정확 연산의 책임 분리
+- $10^4\,m$ 이상의 좌표 처리
+  - 작업 원점 이동 위치
+  - 역변환과 `ChangeRecord` 기록 방식
+- 제한적 정규화와 복구
+  - 허용 연산
+  - 최대 이동 거리
+  - 반복 재실행 정책
+- 독립 누락·중첩 검증의 일반화
+  - 기준 셀 분할의 자원 한계
+  - 일반 3D 중첩 판정 방법
+
+근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:134), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:1494)
+
+---
+
+## P2 — 오목 구성·내부 구멍·복수 셸
+
+**우선 결정**
+
+- 오목 다각형 삼각분할
+  - ear clipping 이외의 알고리즘 허용 여부
+  - 실패 시 `FAILED`와 `UNCERTAIN` 기준
+- 내부 구멍 표현
+  - 외곽 루프와 구멍 루프의 포함 관계
+  - 구멍이 외부 셸과 만나는 퇴화 배치
+- 복수 셸 구조
+  - 외곽 셸과 공동 셸의 포함 트리
+  - 내부 블록과 공동 내부 영역의 구분
+  - 점·선 접촉으로 나타나는 모호한 포함 관계
+- 비다양체 접촉
+  - 정상 접촉과 비다양체 결함의 판별 기준
+- 체적 연결성
+  - 면 그래프 연결성과 실제 체적 연결성을 어떻게 분리할지
+- 셸 방향과 공동 법선
+  - 공동 셸의 바깥 방향 규칙
+  - cavity shell과 내부 블록 귀속 규칙
+
+근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:136), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:2478)
+
+---
+
+## P3 — 원본 절리 재배치
+
+**우선 결정**
+
+- 원본 절리와 승인된 작업 기하의 대응 형식
+- 블록별 절리 패치 분할 규칙
+  - 내부
+  - 공유 인터페이스
+  - 노출면
+  - 점·선 접촉
+- 일반 고체 클리핑 알고리즘
+  - 볼록과 오목 블록을 모두 지원할지
+  - 차집합 연산의 범위
+- 원본 절리 연장 금지와 실제 유한 범위 처리
+- 재배치 실패와 블록 승인 상태의 분리
+- 결과 저장 형식
+  - `EmbeddedFracturePatch`
+  - 원본 절리 출처 참조
+  - 인터페이스 면 참조
+
+근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:136), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:3423)
+
+---
+
+## P4 — 굴착과 해석기 연동
+
+**우선 결정**
+
+- 굴착 공간 표현
+  - 폐합 여부
+  - 방향
+  - 자기교차 금지 조건
+- 고체 차집합 연산
+  - 블록마다 제거할지
+  - 잔존 연결 성분을 어떻게 분리할지
+- 계보 데이터 계약
+  - unchanged
+  - modified
+  - removed
+  - split
+- 굴착 후 재검증 흐름
+  - 후보 생성
+  - 인터페이스 재구성
+  - 검증
+  - 승인
+  - 절리 재배치
+- 자유면과 기존 절리면의 출처 분리
+- 정식 모델 교환 형식
+  - `ResultWriter`/`ResultReader`
+  - JSON, NPZ 또는 별도 형식
+  - 해석기별 compatibility 정책
+- 해석기 어댑터 범위
+  - DEM/DDA 중 우선 대상
+  - 동적 접촉과 초기 인접성의 분리
+
+근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:137), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:3440), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:3653)
+
+---
+
+## P5 — 선택적 C++ 백엔드
+
+**우선 결정**
+
+- 이전 범위
+  - 면 쌍 교차만 이전할지
+  - 선분 교차, 측정, 포함 판정까지 포함할지
+  - 위상 추적 전체 이전 여부
+- 네이티브 모듈 인터페이스
+  - 배열 소유권
+  - 연속 메모리 요구
+  - 복사·수명 계약
+  - 예외와 진단 변환
+- 의미 동등성 기준
+  - 교차 관계
+  - 위상 연결
+  - 체적 분할
+  - 원본 귀속
+  - 오류 상태
+- 성능 기준
+  - 병목 측정 대상
+  - 기준 하드웨어
+  - 최소 성능 개선 폭
+  - 정확성 검사가 성능과 충돌할 때의 우선순위
+- 빌드 배포 범위
+  - 지원 운영체제
+  - 컴파일러와 빌드 옵션
+  - native 미탑재 시 동작
+
+근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:138), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:4321)
+
+---
+
+## 단계 간 공통 결정
+
+- 현재 제외 범위와의 경계
+  - P2의 오목 구성은 이번 사용자 요청 범위에서 제외
+  - P3 절리 재배치와 P5 C++도 제외
+- P1에서도 사용할 결정 규칙
+  - 정확 판정 백엔드 도입 시 기존 `geometry_ref=None`과의 호환
+  - 새 기능 활성화 시 `Capabilities`와 시험 게이트 갱신
+  - 형상 변경 후 검증 보고서 재사용 금지
+  - 미지원 기능을 지원 목록에 포함 금지
