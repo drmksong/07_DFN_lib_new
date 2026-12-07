@@ -19,7 +19,7 @@ from rockblocks.domain.intersections import (
     SurfaceIntersectionSet,
 )
 from rockblocks.domain.results import OperationResult
-from rockblocks.domain.topology import FaceArrangement, FaceUse
+from rockblocks.domain.topology import FaceArrangement
 from rockblocks.domain.working import CuttingSurface
 
 

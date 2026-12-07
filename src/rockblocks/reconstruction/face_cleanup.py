@@ -1,5 +1,6 @@
 """Face cleanup."""
 
+from collections import Counter
 from dataclasses import dataclass
 
 from rockblocks.application.context import RunContext
@@ -24,58 +25,87 @@ class FaceCleanupService:
         arrangement: FaceArrangement,
         context: RunContext | None = None,
     ) -> OperationResult[FaceCleanupResult]:
-        del context
+        if context is not None and context.cancellation.is_cancelled:
+            return OperationResult.stop(
+                OperationStatus.CANCELLED,
+                diagnostics=(
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="reconstruction.face_cleanup",
+                        message="Face cleanup cancelled",
+                    ),
+                ),
+            )
+
+        edge_pair_by_edge_id = {
+            int(edge.edge_id): frozenset(
+                (int(edge.start_vertex_id), int(edge.end_vertex_id))
+            )
+            for edge in arrangement.network.edges
+        }
+
         active = {
             int(face.face_id): face
             for face in arrangement.faces
         }
+        pairs_by_face: dict[int, set[frozenset[int]]] = {}
+        loop_edge_counts: dict[int, int] = {}
+        for face_id, face in active.items():
+            pairs: set[frozenset[int]] = set()
+            unique_edges = {int(edge_id) for edge_id in face.outer_loop.edge_ids}
+            loop_edge_counts[face_id] = len(unique_edges)
+            for edge_id in unique_edges:
+                pair = edge_pair_by_edge_id.get(edge_id)
+                if pair is None:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="reconstruction.face_cleanup",
+                                message=(
+                                    f"Face {face_id} references unknown edge "
+                                    f"{edge_id}"
+                                ),
+                            ),
+                        ),
+                    )
+                pairs.add(pair)
+            pairs_by_face[face_id] = pairs
+
         excluded: set[int] = set()
-
         while True:
-            excluded_in_pass: set[int] = set()
-            loop_edge_sets = {
-                face_id: {
-                    int(edge_id)
-                    for edge_id in face.outer_loop.edge_ids
-                }
-                for face_id, face in active.items()
-                if face_id not in excluded
-            }
-
-            edge_pair_by_edge_id = {
-                int(edge.edge_id): frozenset(
-                    (int(edge.start_vertex_id), int(edge.end_vertex_id))
+            if context is not None and context.cancellation.is_cancelled:
+                return OperationResult.stop(
+                    OperationStatus.CANCELLED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="CANCELLED",
+                            severity=Severity.WARNING,
+                            stage="reconstruction.face_cleanup",
+                            message="Face cleanup cancelled",
+                        ),
+                    ),
                 )
-                for edge in arrangement.network.edges
-            }
-            pairs_by_face = {
-                face_id: {
-                    edge_pair_by_edge_id[edge_id]
-                    for edge_id in face_edge_ids
-                    if edge_id in edge_pair_by_edge_id
-                }
-                for face_id, face_edge_ids in loop_edge_sets.items()
-            }
 
-            for face_id, face_edge_ids in loop_edge_sets.items():
-                if len(face_edge_ids) < 3:
-                    excluded_in_pass.add(face_id)
-                    continue
+            active_face_ids = [
+                face_id for face_id in active if face_id not in excluded
+            ]
+            pair_counts = Counter(
+                pair
+                for face_id in active_face_ids
+                for pair in pairs_by_face[face_id]
+            )
 
-                all_edges_shared = True
-                for pair in pairs_by_face[face_id]:
-                    shared = False
-                    for other_id, other_pairs in pairs_by_face.items():
-                        if other_id == face_id:
-                            continue
-                        if pair in other_pairs:
-                            shared = True
-                            break
-                    if not shared:
-                        all_edges_shared = False
-                        break
-                if not all_edges_shared:
+            excluded_in_pass: set[int] = set()
+            for face_id in active_face_ids:
+                if loop_edge_counts[face_id] < 3 or any(
+                    pair_counts[pair] < 2 for pair in pairs_by_face[face_id]
+                ):
                     excluded_in_pass.add(face_id)
+
             if not excluded_in_pass:
                 break
             excluded |= excluded_in_pass

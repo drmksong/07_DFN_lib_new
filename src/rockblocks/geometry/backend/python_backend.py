@@ -34,6 +34,7 @@ from rockblocks.domain.intersections import (
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.topology import FaceArrangement
 from rockblocks.domain.working import CuttingSurface
+from rockblocks.geometry._triangulation import _triangulate_polygon_3d
 from rockblocks.geometry.arrays import readonly_float_array
 
 
@@ -93,12 +94,30 @@ def _point_segment_distance(point: np.ndarray, start: np.ndarray, end: np.ndarra
     return float(np.linalg.norm(point - closest))
 
 
+def _segments_intersect_2d(
+    a0: np.ndarray,
+    a1: np.ndarray,
+    b0: np.ndarray,
+    b1: np.ndarray,
+) -> bool:
+    o1 = _cross_2d(a1 - a0, b0 - a0)
+    o2 = _cross_2d(a1 - a0, b1 - a0)
+    o3 = _cross_2d(b1 - b0, a0 - b0)
+    o4 = _cross_2d(b1 - b0, a1 - b0)
+    return (
+        ((o1 > 0.0 and o2 < 0.0) or (o1 < 0.0 and o2 > 0.0))
+        and ((o3 > 0.0 and o4 < 0.0) or (o3 < 0.0 and o4 > 0.0))
+    )
+
+
 def _segment_segment_distance(
     first_start: np.ndarray,
     first_end: np.ndarray,
     second_start: np.ndarray,
     second_end: np.ndarray,
 ) -> float:
+    if _segments_intersect_2d(first_start, first_end, second_start, second_end):
+        return 0.0
     minimum = float("inf")
     minimum = min(
         minimum,
@@ -115,7 +134,11 @@ def _point_in_convex_polygon_2d(point: np.ndarray, polygon: np.ndarray) -> bool:
     for index in range(polygon.shape[0]):
         start = polygon[index]
         end = polygon[(index + 1) % polygon.shape[0]]
-        cross = _cross_2d(end - start, point - start)
+        edge = end - start
+        edge_len = float(np.linalg.norm(edge))
+        if edge_len == 0.0:
+            continue
+        cross = _cross_2d(edge / edge_len, point - start)
         if abs(cross) <= 1e-12:
             continue
         current_sign = 1 if cross > 0.0 else -1
@@ -127,36 +150,37 @@ def _point_in_convex_polygon_2d(point: np.ndarray, polygon: np.ndarray) -> bool:
 
 
 def _polygon_polygon_distance_2d(first: np.ndarray, second: np.ndarray) -> float:
+    for vertex in first:
+        if _point_in_convex_polygon_2d(vertex, second):
+            return 0.0
+    for vertex in second:
+        if _point_in_convex_polygon_2d(vertex, first):
+            return 0.0
     minimum = float("inf")
-    if _point_in_convex_polygon_2d(first[0], second):
-        return 0.0
-    if _point_in_convex_polygon_2d(second[0], first):
-        return 0.0
     for first_index in range(first.shape[0]):
         first_start = first[first_index]
         first_end = first[(first_index + 1) % first.shape[0]]
         for second_index in range(second.shape[0]):
             second_start = second[second_index]
             second_end = second[(second_index + 1) % second.shape[0]]
-            minimum = min(
-                minimum,
-                _segment_segment_distance(
-                    first_start,
-                    first_end,
-                    second_start,
-                    second_end,
-                ),
+            distance = _segment_segment_distance(
+                first_start,
+                first_end,
+                second_start,
+                second_end,
             )
+            if distance == 0.0:
+                return 0.0
+            minimum = min(minimum, distance)
     return minimum
 
 
-def _polygon_bbox(region: PolygonRegion) -> tuple[np.ndarray, np.ndarray]:
+def _polygon_global_vertices(region: PolygonRegion) -> np.ndarray:
     points = readonly_float_array(
         region.outer_loop_uv,
         expected_shape=(None, 2),
     )
-    global_points = points @ region.frame.basis_xyz[:, :2].T + region.frame.origin_xyz
-    return np.min(global_points, axis=0), np.max(global_points, axis=0)
+    return points @ region.frame.basis_xyz[:, :2].T + region.frame.origin_xyz
 
 
 class PythonGeometryBackend:
@@ -262,21 +286,75 @@ class PythonGeometryBackend:
                     ),
                 ),
             )
+        if first.region.hole_loops_uv or second.region.hole_loops_uv:
+            return OperationResult.stop(
+                OperationStatus.UNSUPPORTED,
+                diagnostics=(
+                    _diagnostic(
+                        "UNSUPPORTED_GEOMETRY",
+                        "geometry.backend.python.intersect_surface_pair",
+                        "Faces with holes are unsupported in P0",
+                        Severity.WARNING,
+                    ),
+                ),
+            )
 
         first_plane = _cutting_surface_plane(first)
         second_plane = _cutting_surface_plane(second)
         relation = self.classify_planes(first_plane, second_plane)
         if not relation.is_success:
             return relation
-        if relation.value == PlaneRelation.PARALLEL_DISJOINT:
-            return OperationResult.ok(
-                SurfaceIntersectionSet(
-                    traces=(),
-                    point_contacts=(),
-                    coplanar_overlaps=(),
-                    model_revision=model_revision,
-                )
+        if relation.value in (
+            PlaneRelation.PARALLEL_DISJOINT,
+            PlaneRelation.COPLANAR,
+        ):
+            verts_1 = _polygon_global_vertices(first.region)
+            verts_2 = _polygon_global_vertices(second.region)
+            dists_1_to_2 = np.abs(
+                (verts_1 - second_plane.origin_xyz) @ second_plane.unit_normal_xyz
             )
+            dists_2_to_1 = np.abs(
+                (verts_2 - first_plane.origin_xyz) @ first_plane.unit_normal_xyz
+            )
+            if relation.value == PlaneRelation.PARALLEL_DISJOINT:
+                min_vertex_dist = min(
+                    float(np.min(dists_1_to_2)),
+                    float(np.min(dists_2_to_1)),
+                )
+                if min_vertex_dist <= 10.0 * epsilon:
+                    return OperationResult.stop(
+                        OperationStatus.UNCERTAIN,
+                        diagnostics=(
+                            _diagnostic(
+                                "UNCERTAIN_GEOMETRIC_PREDICATE",
+                                "geometry.backend.python.intersect_surface_pair",
+                                "Parallel surface vertices fall inside the uncertainty band",
+                            ),
+                        ),
+                    )
+                return OperationResult.ok(
+                    SurfaceIntersectionSet(
+                        traces=(),
+                        point_contacts=(),
+                        coplanar_overlaps=(),
+                        model_revision=model_revision,
+                    )
+                )
+            max_vertex_dist = max(
+                float(np.max(dists_1_to_2)),
+                float(np.max(dists_2_to_1)),
+            )
+            if max_vertex_dist > epsilon:
+                return OperationResult.stop(
+                    OperationStatus.UNCERTAIN,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNCERTAIN_GEOMETRIC_PREDICATE",
+                            "geometry.backend.python.intersect_surface_pair",
+                            "Coplanar polygon vertices deviate from the support plane",
+                        ),
+                    ),
+                )
         if relation.value == PlaneRelation.COPLANAR:
             first_frame = first.region.frame
             second_frame = second.region.frame
@@ -407,6 +485,7 @@ class PythonGeometryBackend:
 
         parameter_min = -float("inf")
         parameter_max = float("inf")
+        parallel_gray_zone = False
 
         for region, line_point in (
             (first.region, point_xy),
@@ -434,10 +513,24 @@ class PythonGeometryBackend:
                 start = polygon[index]
                 end = polygon[(index + 1) % polygon.shape[0]]
                 edge = end - start
-                numerator = _cross_2d(edge, point2 - start)
-                denominator = _cross_2d(edge, direction2)
-                if abs(denominator) <= 1e-14:
-                    if numerator < -epsilon:
+                edge_len = float(np.linalg.norm(edge))
+                if edge_len == 0.0:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            _diagnostic(
+                                "INPUT_DEGENERATE_FACE",
+                                "geometry.backend.python.intersect_surface_pair",
+                                "Polygon edge has zero length",
+                                Severity.ERROR,
+                            ),
+                        ),
+                    )
+                edge_unit = edge / edge_len
+                d_signed = _cross_2d(edge_unit, point2 - start)
+                sin_phi = _cross_2d(edge_unit, direction2)
+                if abs(sin_phi) <= 1e-12:
+                    if d_signed < -10.0 * epsilon:
                         return OperationResult.ok(
                             SurfaceIntersectionSet(
                                 traces=(),
@@ -446,13 +539,15 @@ class PythonGeometryBackend:
                                 model_revision=model_revision,
                             )
                         )
+                    if d_signed < -epsilon:
+                        parallel_gray_zone = True
                     continue
-                parameter = -numerator / denominator
-                if denominator > 0.0:
+                parameter = -d_signed / sin_phi
+                if sin_phi > 0.0:
                     parameter_min = max(parameter_min, parameter)
                 else:
                     parameter_max = min(parameter_max, parameter)
-                if parameter_min > parameter_max:
+                if parameter_min - parameter_max > 10.0 * epsilon:
                     return OperationResult.ok(
                         SurfaceIntersectionSet(
                             traces=(),
@@ -473,7 +568,7 @@ class PythonGeometryBackend:
             )
 
         delta = parameter_max - parameter_min
-        if delta < -epsilon:
+        if delta < -10.0 * epsilon:
             return OperationResult.ok(
                 SurfaceIntersectionSet(
                     traces=(),
@@ -482,11 +577,37 @@ class PythonGeometryBackend:
                     model_revision=model_revision,
                 )
             )
+        if delta < -epsilon or parallel_gray_zone:
+            return OperationResult.stop(
+                OperationStatus.UNCERTAIN,
+                diagnostics=(
+                    _diagnostic(
+                        "UNCERTAIN_GEOMETRIC_PREDICATE",
+                        "geometry.backend.python.intersect_surface_pair",
+                        "Intersection segment boundary classification is uncertain",
+                    ),
+                ),
+            )
         if abs(delta) <= epsilon:
             midpoint = readonly_float_array(
                 point_xy + (parameter_min + parameter_max) * 0.5 * direction,
                 expected_shape=(3,),
             )
+            midpoint_residual = max(
+                abs(float(np.dot(first_normal, midpoint - first_plane.origin_xyz))),
+                abs(float(np.dot(second_normal, midpoint - second_plane.origin_xyz))),
+            )
+            if midpoint_residual > epsilon:
+                return OperationResult.stop(
+                    OperationStatus.UNCERTAIN,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNCERTAIN_GEOMETRIC_PREDICATE",
+                            "geometry.backend.python.intersect_surface_pair",
+                            "Point contact plane residual exceeds P0 tolerance",
+                        ),
+                    ),
+                )
             return OperationResult.ok(
                 SurfaceIntersectionSet(
                     traces=(),
@@ -523,6 +644,23 @@ class PythonGeometryBackend:
             point_xy + parameter_max * direction,
             expected_shape=(3,),
         )
+        endpoint_residual = max(
+            abs(float(np.dot(first_normal, start_xyz - first_plane.origin_xyz))),
+            abs(float(np.dot(second_normal, start_xyz - second_plane.origin_xyz))),
+            abs(float(np.dot(first_normal, end_xyz - first_plane.origin_xyz))),
+            abs(float(np.dot(second_normal, end_xyz - second_plane.origin_xyz))),
+        )
+        if endpoint_residual > epsilon:
+            return OperationResult.stop(
+                OperationStatus.UNCERTAIN,
+                diagnostics=(
+                    _diagnostic(
+                        "UNCERTAIN_GEOMETRIC_PREDICATE",
+                        "geometry.backend.python.intersect_surface_pair",
+                        "Intersection trace endpoint residual exceeds P0 tolerance",
+                    ),
+                ),
+            )
         return OperationResult.ok(
             SurfaceIntersectionSet(
                 traces=(
@@ -605,14 +743,35 @@ class PythonGeometryBackend:
         denominator = _cross_2d(first_direction, second_direction)
 
         angle_epsilon = self._tolerances.angle_rad
-        if abs(unit_denominator) <= 1e-2 * angle_epsilon:
-            distance = abs(
-                _cross_2d(first_direction, second_start_2d - first_start_2d)
-                / max(float(np.linalg.norm(first_direction)), 1e-15)
+        combined_surface_ids = tuple(
+            dict.fromkeys((*first.surface_ids, *second.surface_ids))
+        )
+
+        def _residual_uncertain(candidate_xyz: np.ndarray) -> OperationResult[tuple[IntersectionEvent, ...]] | None:
+            plane_dist = abs(
+                float(np.dot(candidate_xyz - frame.origin_xyz, basis[:, 2]))
             )
-            if distance > 10.0 * epsilon:
+            dist_first = _point_segment_distance(candidate_xyz, first_start, first_end)
+            dist_second = _point_segment_distance(candidate_xyz, second_start, second_end)
+            if max(plane_dist, dist_first, dist_second) > epsilon:
+                return OperationResult.stop(
+                    OperationStatus.UNCERTAIN,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNCERTAIN_GEOMETRIC_PREDICATE",
+                            "geometry.backend.python.intersect_traces",
+                            "Trace intersection point violates 3D segment or support-plane residual",
+                        ),
+                    ),
+                )
+            return None
+
+        if abs(unit_denominator) <= 1e-2 * angle_epsilon:
+            d0 = abs(_cross_2d(first_unit, second_start_2d - first_start_2d))
+            d1 = abs(_cross_2d(first_unit, second_end_2d - first_start_2d))
+            if min(d0, d1) > 10.0 * epsilon:
                 return OperationResult.ok(())
-            if distance > epsilon:
+            if max(d0, d1) > epsilon:
                 return OperationResult.stop(
                     OperationStatus.UNCERTAIN,
                     diagnostics=(
@@ -627,18 +786,29 @@ class PythonGeometryBackend:
             first_parameter_1 = 1.0
             second_parameter_0 = float(
                 np.dot(second_start_2d - first_start_2d, first_direction)
-                / max(float(np.dot(first_direction, first_direction)), 1e-15)
+                / max(float(np.dot(first_direction, first_direction)), 1e-30)
             )
             second_parameter_1 = float(
                 np.dot(second_end_2d - first_start_2d, first_direction)
-                / max(float(np.dot(first_direction, first_direction)), 1e-15)
+                / max(float(np.dot(first_direction, first_direction)), 1e-30)
             )
             start = max(first_parameter_0, min(second_parameter_0, second_parameter_1))
             end = min(first_parameter_1, max(second_parameter_0, second_parameter_1))
-            if end - start < -epsilon:
+            physical_overlap = (end - start) * first_direction_norm
+            if physical_overlap < -10.0 * epsilon:
                 return OperationResult.ok(())
-            overlap = end - start
-            if overlap > 10.0 * epsilon:
+            if physical_overlap < -epsilon:
+                return OperationResult.stop(
+                    OperationStatus.UNCERTAIN,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNCERTAIN_GEOMETRIC_PREDICATE",
+                            "geometry.backend.python.intersect_traces",
+                            "Collinear trace endpoint gap is uncertain",
+                        ),
+                    ),
+                )
+            if physical_overlap > 10.0 * epsilon:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -649,7 +819,7 @@ class PythonGeometryBackend:
                         ),
                     ),
                 )
-            if overlap > epsilon:
+            if physical_overlap > epsilon:
                 return OperationResult.stop(
                     OperationStatus.UNCERTAIN,
                     diagnostics=(
@@ -668,14 +838,14 @@ class PythonGeometryBackend:
                 + midpoint_2d[1] * basis[:, 1],
                 expected_shape=(3,),
             )
+            residual_error = _residual_uncertain(midpoint_xyz)
+            if residual_error is not None:
+                return residual_error
             return OperationResult.ok(
                 (
                     IntersectionEvent(
                         xyz=midpoint_xyz,
-                        incident_surface_ids=(
-                            *first.surface_ids,
-                            *second.surface_ids,
-                        ),
+                        incident_surface_ids=combined_surface_ids,
                         incident_trace_ids=(first.trace_id, second.trace_id),
                     ),
                 )
@@ -696,26 +866,39 @@ class PythonGeometryBackend:
         first_parameter = _cross_2d(offset, second_direction) / denominator
         second_parameter = _cross_2d(offset, first_direction) / denominator
 
-        if not (0.0 - epsilon <= first_parameter <= 1.0 + epsilon):
+        overshoot_first = max(0.0, -first_parameter, first_parameter - 1.0) * first_direction_norm
+        overshoot_second = max(0.0, -second_parameter, second_parameter - 1.0) * second_direction_norm
+        max_overshoot = max(overshoot_first, overshoot_second)
+        if max_overshoot > 10.0 * epsilon:
             return OperationResult.ok(())
-        if not (0.0 - epsilon <= second_parameter <= 1.0 + epsilon):
-            return OperationResult.ok(())
+        if max_overshoot > epsilon:
+            return OperationResult.stop(
+                OperationStatus.UNCERTAIN,
+                diagnostics=(
+                    _diagnostic(
+                        "UNCERTAIN_GEOMETRIC_PREDICATE",
+                        "geometry.backend.python.intersect_traces",
+                        "Trace endpoint intersection falls in the uncertainty band",
+                    ),
+                ),
+            )
 
-        point_2d = first_start_2d + first_parameter * first_direction
+        clamped_first = max(0.0, min(1.0, first_parameter))
+        point_2d = first_start_2d + clamped_first * first_direction
         point_xyz = readonly_float_array(
             first_start
             + point_2d[0] * basis[:, 0]
             + point_2d[1] * basis[:, 1],
             expected_shape=(3,),
         )
+        residual_error = _residual_uncertain(point_xyz)
+        if residual_error is not None:
+            return residual_error
         return OperationResult.ok(
             (
                 IntersectionEvent(
                     xyz=point_xyz,
-                    incident_surface_ids=(
-                        *first.surface_ids,
-                        *second.surface_ids,
-                    ),
+                    incident_surface_ids=combined_surface_ids,
                     incident_trace_ids=(first.trace_id, second.trace_id),
                 ),
             )
@@ -749,7 +932,11 @@ class PythonGeometryBackend:
         sigma_3 = float(singular_values[-1])
 
         if sigma_3 <= 1e-2 * angle_epsilon * sigma_1:
-            least_squares = np.linalg.lstsq(normals, shifted_rhs, rcond=None)[0]
+            least_squares = np.linalg.lstsq(
+                normals,
+                shifted_rhs,
+                rcond=1e-2 * angle_epsilon,
+            )[0]
             residual = float(
                 np.max(
                     np.abs(
@@ -772,7 +959,7 @@ class PythonGeometryBackend:
                 OperationStatus.FAILED,
                 diagnostics=(
                     _diagnostic(
-                        "UNSUPPORTED_MULTI_SURFACE_EVENT",
+                        "INPUT_DEGENERATE_FACE",
                         "geometry.backend.python.solve_three_planes",
                         "Three-plane system has no compatible solution",
                         Severity.ERROR,
@@ -935,7 +1122,6 @@ class PythonGeometryBackend:
         shell: Shell,
         arrangement: FaceArrangement,
     ) -> OperationResult[GeometryMeasure]:
-        epsilon = self._tolerances.position_residual_m
         if len(shell.face_uses) == 0:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -980,6 +1166,17 @@ class PythonGeometryBackend:
                         ),
                     ),
                 )
+            if face.inner_loops:
+                return OperationResult.stop(
+                    OperationStatus.UNSUPPORTED,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNSUPPORTED_GEOMETRY",
+                            "geometry.backend.python.measure_shell",
+                            "Faces with holes are unsupported in P0",
+                        ),
+                    ),
+                )
             vertex_ids = []
             if face_use.orientation == 1:
                 ordered_edge_ids = face.outer_loop.edge_ids
@@ -1019,15 +1216,31 @@ class PythonGeometryBackend:
                     )
                 coordinates.append(vertices[vertex_id])
             if len(coordinates) < 3:
-                continue
-            for index in range(1, len(coordinates) - 1):
-                triangles.append(
-                    (
-                        coordinates[0],
-                        coordinates[index],
-                        coordinates[index + 1],
-                    )
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        _diagnostic(
+                            "INVALID_EDGE_INCIDENCE",
+                            "geometry.backend.python.measure_shell",
+                            "Face has fewer than three boundary vertices",
+                            Severity.ERROR,
+                        ),
+                    ),
                 )
+            face_triangles = _triangulate_polygon_3d(coordinates)
+            if face_triangles is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        _diagnostic(
+                            "INVALID_EDGE_INCIDENCE",
+                            "geometry.backend.python.measure_shell",
+                            "Face polygon triangulation failed",
+                            Severity.ERROR,
+                        ),
+                    ),
+                )
+            triangles.extend(face_triangles)
 
         if not triangles:
             return OperationResult.stop(
@@ -1056,10 +1269,10 @@ class PythonGeometryBackend:
             ) / 6.0
         return OperationResult.ok(
             GeometryMeasure(
-                value=abs(volume),
-                unit="m3",
-                method="oriented_triangles",
-                estimated_abs_error=epsilon * epsilon * epsilon,
+                value=volume,
+                unit="m^3",
+                method="float64_ear_clipping_signed_tetrahedra",
+                estimated_abs_error=None,
             )
         )
 
@@ -1085,6 +1298,18 @@ class PythonGeometryBackend:
                         "geometry.backend.python.point_in_block",
                         "Block references an unknown outer shell",
                         Severity.ERROR,
+                    ),
+                ),
+            )
+
+        if block.cavity_shell_ids:
+            return OperationResult.stop(
+                OperationStatus.UNSUPPORTED,
+                diagnostics=(
+                    _diagnostic(
+                        "UNSUPPORTED_MULTIPLE_SHELLS",
+                        "geometry.backend.python.point_in_block",
+                        "Blocks with cavity shells are unsupported in P0",
                     ),
                 ),
             )
@@ -1116,6 +1341,18 @@ class PythonGeometryBackend:
                             "INVALID_EDGE_INCIDENCE",
                             "geometry.backend.python.point_in_block",
                             "Block shell references an unknown face",
+                            Severity.ERROR,
+                        ),
+                    ),
+                )
+            if face.inner_loops:
+                return OperationResult.stop(
+                    OperationStatus.UNSUPPORTED,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNSUPPORTED_GEOMETRY",
+                            "geometry.backend.python.point_in_block",
+                            "Faces with holes are unsupported in P0",
                         ),
                     ),
                 )
@@ -1131,9 +1368,10 @@ class PythonGeometryBackend:
                         OperationStatus.FAILED,
                         diagnostics=(
                             _diagnostic(
-                            "INVALID_EDGE_INCIDENCE",
-                            "geometry.backend.python.point_in_block",
-                            "Block shell references an unknown edge",
+                                "INVALID_EDGE_INCIDENCE",
+                                "geometry.backend.python.point_in_block",
+                                "Block shell references an unknown edge",
+                                Severity.ERROR,
                             ),
                         ),
                     )
@@ -1150,14 +1388,37 @@ class PythonGeometryBackend:
                                 "INVALID_EDGE_INCIDENCE",
                                 "geometry.backend.python.point_in_block",
                                 "Block shell references an unknown vertex",
+                                Severity.ERROR,
                             ),
                         ),
                     )
                 polygon.append(vertices[vertex_id])
             if len(polygon) < 3:
-                continue
-            for index in range(1, len(polygon) - 1):
-                triangles.append((polygon[0], polygon[index], polygon[index + 1]))
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        _diagnostic(
+                            "INVALID_EDGE_INCIDENCE",
+                            "geometry.backend.python.point_in_block",
+                            "Face has fewer than three boundary vertices",
+                            Severity.ERROR,
+                        ),
+                    ),
+                )
+            face_triangles = _triangulate_polygon_3d(polygon)
+            if face_triangles is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        _diagnostic(
+                            "INVALID_EDGE_INCIDENCE",
+                            "geometry.backend.python.point_in_block",
+                            "Face polygon triangulation failed",
+                            Severity.ERROR,
+                        ),
+                    ),
+                )
+            triangles.extend(face_triangles)
 
         if not triangles:
             return OperationResult.stop(
@@ -1277,7 +1538,7 @@ def _distance_point_triangle(
     ap_ab = float(np.dot(ap, ab))
     ap_ac = float(np.dot(ap, ac))
     determinant = ab_dot * ac_dot - ab_ac * ab_ac
-    if determinant > 1e-12:
+    if determinant > 1e-30 * max(ab_dot * ac_dot, 1e-300):
         u = (ap_ab * ac_dot - ap_ac * ab_ac) / determinant
         v = (ap_ac * ab_dot - ap_ab * ab_ac) / determinant
         if u >= -1e-12 and v >= -1e-12 and u + v <= 1.0 + 1e-12:

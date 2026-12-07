@@ -5,6 +5,8 @@ import pytest
 
 from rockblocks.observability.artifacts import FileArtifactStore
 
+pytestmark = [pytest.mark.unit, pytest.mark.p0]
+
 
 def test_file_artifact_store_rejects_path_escape(tmp_path) -> None:
     store = FileArtifactStore(tmp_path / "run")

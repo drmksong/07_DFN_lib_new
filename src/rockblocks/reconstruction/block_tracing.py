@@ -9,9 +9,9 @@ from rockblocks.application.context import RunContext
 from rockblocks.domain.blocks import Shell
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
-from rockblocks.domain.ids import EdgeId, FaceUseId, ShellId
+from rockblocks.domain.ids import EdgeId, FaceId, FaceUseId, ShellId
 from rockblocks.domain.results import OperationResult
-from rockblocks.domain.topology import EdgeNetwork, FaceUse
+from rockblocks.domain.topology import EdgeNetwork, FacePatch, FaceUse
 from rockblocks.domain.working import WorkingModel
 from rockblocks.geometry.backend.protocol import GeometryBackend
 from rockblocks.reconstruction.face_cleanup import FaceCleanupResult
@@ -24,6 +24,8 @@ def _norm_zero(value: float) -> float:
 
 def _uses_quantized_keys(arrangement, grid_size_m: float) -> bool:
     if grid_size_m <= 0.0:
+        return False
+    if 1.0 / grid_size_m > float(2**52):
         return False
     return all(
         abs(float(coordinate)) / grid_size_m <= float(2**52)
@@ -73,16 +75,16 @@ def _sequence_key(
 class EdgeCancellationBucket:
     def __init__(self, network: EdgeNetwork) -> None:
         self.network = network
+        self._edge_by_id = {edge.edge_id: edge for edge in network.edges}
+        self._used_face_uses: set[tuple[FaceId, int]] = set()
+        self._pos_sources: dict[EdgeId, list[FaceUse]] = {}
+        self._neg_sources: dict[EdgeId, list[FaceUse]] = {}
         self._balance: dict[EdgeId, int] = {}
-        self._sources: dict[EdgeId, list[tuple[FaceUse, int]]] = {}
 
-    def _base_edge_id(self, edge_id: EdgeId) -> EdgeId:
-        edge = next(
-            (edge for edge in self.network.edges if edge.edge_id == edge_id),
-            None,
-        )
+    def _base_edge_id(self, edge_id: EdgeId) -> EdgeId | None:
+        edge = self._edge_by_id.get(edge_id)
         if edge is None:
-            return edge_id
+            return None
         return EdgeId(min(int(edge_id), int(edge.reverse_edge_id)))
 
     def add_face_use(
@@ -107,13 +109,87 @@ class EdgeCancellationBucket:
                 ),
             )
 
+        use_key = (face_use.face_id, face_use.orientation)
+        if use_key in self._used_face_uses:
+            return OperationResult.stop(
+                OperationStatus.FAILED,
+                diagnostics=(
+                    Diagnostic(
+                        code="INVALID_EDGE_INCIDENCE",
+                        severity=Severity.ERROR,
+                        stage="reconstruction.edge_cancellation",
+                        message="Duplicate FaceUse added to edge cancellation bucket",
+                    ),
+                ),
+            )
+
+        pending_entries: list[tuple[EdgeId, int]] = []
+        seen_in_face: dict[EdgeId, set[int]] = {}
         for edge_id in face.outer_loop.edge_ids:
             base_id = self._base_edge_id(edge_id)
+            if base_id is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="reconstruction.edge_cancellation",
+                            message=f"Face references an unknown edge: {int(edge_id)}",
+                        ),
+                    ),
+                )
             sign = face_use.orientation
             if int(edge_id) != int(base_id):
                 sign = -sign
+
+            same_bucket = (
+                self._pos_sources.get(base_id, ())
+                if sign > 0
+                else self._neg_sources.get(base_id, ())
+            )
+            opp_bucket = (
+                self._neg_sources.get(base_id, ())
+                if sign > 0
+                else self._pos_sources.get(base_id, ())
+            )
+            in_face_signs = seen_in_face.setdefault(base_id, set())
+
+            if same_bucket or sign in in_face_signs:
+                if opp_bucket or (-sign) in in_face_signs:
+                    return OperationResult.stop(
+                        OperationStatus.UNSUPPORTED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="UNSUPPORTED_MULTI_SURFACE_EVENT",
+                                severity=Severity.WARNING,
+                                stage="reconstruction.edge_cancellation",
+                                message="Non-manifold multi-face use along directed edge is unsupported in P0",
+                            ),
+                        ),
+                    )
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="reconstruction.edge_cancellation",
+                            message="Duplicate same-direction edge use detected",
+                        ),
+                    ),
+                )
+
+            in_face_signs.add(sign)
+            pending_entries.append((base_id, sign))
+
+        self._used_face_uses.add(use_key)
+        for base_id, sign in pending_entries:
             self._balance[base_id] = self._balance.get(base_id, 0) + sign
-            self._sources.setdefault(base_id, []).append((face_use, sign))
+            if sign > 0:
+                self._pos_sources.setdefault(base_id, []).append(face_use)
+            else:
+                self._neg_sources.setdefault(base_id, []).append(face_use)
 
         return OperationResult.ok(None)
 
@@ -125,15 +201,28 @@ class EdgeCancellationBucket:
         }
 
     def is_empty(self) -> bool:
-        return not self.unmatched_uses()
+        if self.unmatched_uses():
+            return False
+        all_edges = set(self._pos_sources) | set(self._neg_sources)
+        return all(
+            len(self._pos_sources.get(edge_id, ())) == 1
+            and len(self._neg_sources.get(edge_id, ())) == 1
+            for edge_id in all_edges
+        )
+
+    def sources(self, edge_id: EdgeId) -> tuple[tuple[FaceUse, int], ...]:
+        pos = tuple((fu, 1) for fu in self._pos_sources.get(edge_id, ()))
+        neg = tuple((fu, -1) for fu in self._neg_sources.get(edge_id, ()))
+        return pos + neg
 
     def unmatched_source(self, edge_id: EdgeId) -> FaceUse | None:
         balance = self._balance.get(edge_id, 0)
-        if abs(balance) != 1:
-            return None
-        for face_use, sign in reversed(self._sources.get(edge_id, ())):
-            if sign == balance:
-                return face_use
+        if balance == 1:
+            sources = self._pos_sources.get(edge_id, ())
+            return sources[-1] if sources else None
+        if balance == -1:
+            sources = self._neg_sources.get(edge_id, ())
+            return sources[-1] if sources else None
         return None
 
 
@@ -258,8 +347,8 @@ class BlockTracer:
         use_quantized: bool,
     ) -> tuple:
         points = BlockTracer._oriented_points(face_use, arrangement)
-        if not points:
-            return (), face_use.orientation
+        if len(points) < 3:
+            return ()
         point_keys = [
             _coordinate_key(
                 point,
@@ -268,15 +357,10 @@ class BlockTracer:
             )
             for point in points
         ]
+        if len(set(point_keys)) != len(point_keys):
+            return ()
         minimum = min(point_keys)
-        minimum_indices = [
-            index
-            for index, key in enumerate(point_keys)
-            if key == minimum
-        ]
-        if len(minimum_indices) != 1:
-            return (), face_use.orientation
-        index = minimum_indices[0]
+        index = point_keys.index(minimum)
         forward = points[index:] + points[:index]
         reverse = (points[index],) + tuple(reversed(points[:index])) + tuple(
             reversed(points[index + 1 :])
@@ -298,11 +382,11 @@ class BlockTracer:
             loop_key = reverse_key
             direction_bit = 1
         else:
-            return (), face_use.orientation
+            return ()
 
         normal = BlockTracer._oriented_normal(face_use, arrangement)
         if normal is None:
-            return (), face_use.orientation
+            return ()
         normal_key = _coordinate_key(
             normal,
             grid_size_m,
@@ -325,6 +409,28 @@ class BlockTracer:
         cross = float(np.linalg.norm(np.cross(first_normal, second_normal)))
         angle = math.atan2(cross, dot)
         return angle <= angle_tolerance
+
+    @staticmethod
+    def _same_support_plane(
+        first_use: FaceUse,
+        first_normal: np.ndarray,
+        second_use: FaceUse,
+        second_normal: np.ndarray,
+        faces_by_id: dict[FaceId, FacePatch],
+    ) -> bool:
+        first_face = faces_by_id.get(first_use.face_id)
+        second_face = faces_by_id.get(second_use.face_id)
+        if (
+            first_face is not None
+            and second_face is not None
+            and first_face.support_surface_ids
+            and second_face.support_surface_ids
+        ):
+            return bool(
+                set(first_face.support_surface_ids)
+                & set(second_face.support_surface_ids)
+            )
+        return float(np.linalg.norm(np.cross(first_normal, second_normal))) <= 1e-15
 
     @staticmethod
     def _candidate_angle(
@@ -375,10 +481,12 @@ class BlockTracer:
                     ),
                 )
             ),
-            float(np.dot(
-                source_inward_tangent,
-                candidate_inward_tangent,
-            )),
+            float(
+                np.dot(
+                    source_inward_tangent,
+                    candidate_inward_tangent,
+                )
+            ),
         )
         if angle < 0.0:
             angle += 2.0 * math.pi
@@ -420,6 +528,11 @@ class BlockTracer:
                 ),
             )
 
+        faces_by_id = {
+            face.face_id: face
+            for face in arrangement.faces
+        }
+
         angles: list[tuple[float, FaceUse, np.ndarray]] = []
         for candidate in candidates:
             candidate_normal = cls._oriented_normal(candidate, arrangement)
@@ -446,10 +559,12 @@ class BlockTracer:
                 or 2.0 * math.pi - angle < angle_tolerance
             )
             if zero_angle:
-                if cls._same_plane(
+                if cls._same_support_plane(
+                    source,
                     source_normal,
+                    candidate,
                     candidate_normal,
-                    1e-2 * angle_tolerance,
+                    faces_by_id,
                 ):
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
@@ -482,18 +597,20 @@ class BlockTracer:
             if item[0] - angles[0][0] < angle_tolerance
         ]
         if len(tied) > 1:
-            planes: list[np.ndarray] = []
-            for _angle, _candidate, normal in tied:
+            plane_reps: list[tuple[FaceUse, np.ndarray]] = []
+            for _angle, cand_use, normal in tied:
                 if not any(
-                    cls._same_plane(
+                    cls._same_support_plane(
+                        cand_use,
                         normal,
-                        existing,
-                        1e-2 * angle_tolerance,
+                        rep_use,
+                        rep_normal,
+                        faces_by_id,
                     )
-                    for existing in planes
+                    for rep_use, rep_normal in plane_reps
                 ):
-                    planes.append(normal)
-            same_structural_plane = len(planes) < len(tied)
+                    plane_reps.append((cand_use, normal))
+            same_structural_plane = len(plane_reps) < len(tied)
             if same_structural_plane or angles[0][0] - angles[1][0] == 0.0:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
@@ -519,23 +636,27 @@ class BlockTracer:
             )
 
         candidate = angles[0][1]
-        noncoplanar_planes: list[np.ndarray] = []
-        for _angle, _other, normal in angles:
-            if cls._same_plane(
+        noncoplanar_planes: list[tuple[FaceUse, np.ndarray]] = []
+        for _angle, other_use, normal in angles:
+            if cls._same_support_plane(
+                source,
                 source_normal,
+                other_use,
                 normal,
-                1e-2 * angle_tolerance,
+                faces_by_id,
             ):
                 continue
             if not any(
-                cls._same_plane(
+                cls._same_support_plane(
+                    other_use,
                     normal,
-                    existing,
-                    1e-2 * angle_tolerance,
+                    rep_use,
+                    rep_normal,
+                    faces_by_id,
                 )
-                for existing in noncoplanar_planes
+                for rep_use, rep_normal in noncoplanar_planes
             ):
-                noncoplanar_planes.append(normal)
+                noncoplanar_planes.append((other_use, normal))
         if len(noncoplanar_planes) > 1:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
@@ -556,6 +677,18 @@ class BlockTracer:
         working: WorkingModel,
         context: RunContext | None,
     ) -> OperationResult[tuple[Shell, ...]]:
+        if context is not None and context.cancellation.is_cancelled:
+            return OperationResult.stop(
+                OperationStatus.CANCELLED,
+                diagnostics=(
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="reconstruction.block_tracing",
+                        message="Block tracing cancelled",
+                    ),
+                ),
+            )
         if cleanup.arrangement.model_revision != working.model_revision:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -626,25 +759,58 @@ class BlockTracer:
             grid_size_m,
         )
         shells: list[Shell] = []
+        output_face_use_index = 0
         maximum_steps = (
             context.config.maximum_trace_steps
             if context is not None
             else 100000
         )
 
+        def _require_edge_key(edge_id: EdgeId) -> tuple | None:
+            key = self._edge_key(
+                edge_id,
+                cleanup.arrangement,
+                grid_size_m,
+                use_quantized=use_quantized_keys,
+            )
+            return key if key else None
+
         while remaining:
-            keyed_face_uses = [
-                (
-                    self._face_use_key(
-                        face_use,
-                        cleanup.arrangement,
-                        grid_size_m,
-                        use_quantized=use_quantized_keys,
+            if context is not None and context.cancellation.is_cancelled:
+                return OperationResult.stop(
+                    OperationStatus.CANCELLED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="CANCELLED",
+                            severity=Severity.WARNING,
+                            stage="reconstruction.block_tracing",
+                            message="Block tracing cancelled",
+                        ),
                     ),
-                    face_use,
                 )
-                for face_use in remaining.values()
-            ]
+
+            keyed_face_uses: list[tuple[tuple, FaceUse]] = []
+            for face_use in remaining.values():
+                key = self._face_use_key(
+                    face_use,
+                    cleanup.arrangement,
+                    grid_size_m,
+                    use_quantized=use_quantized_keys,
+                )
+                if not key:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="reconstruction.block_tracing",
+                                message="Face use has degenerate key or repeated vertex",
+                            ),
+                        ),
+                    )
+                keyed_face_uses.append((key, face_use))
+
             minimum_key = min(key for key, _face_use in keyed_face_uses)
             minimum_face_uses = [
                 face_use
@@ -657,9 +823,12 @@ class BlockTracer:
                     for face in cleanup.arrangement.faces
                 }
                 source_sets = {
-                    tuple(sorted(str(source_id) for source_id in faces_by_id[
-                        face_use.face_id
-                    ].source.source_ids))
+                    tuple(
+                        sorted(
+                            str(source_id)
+                            for source_id in faces_by_id[face_use.face_id].source.source_ids
+                        )
+                    )
                     for face_use in minimum_face_uses
                     if face_use.face_id in faces_by_id
                 }
@@ -701,6 +870,18 @@ class BlockTracer:
             step = 0
 
             while True:
+                if context is not None and context.cancellation.is_cancelled:
+                    return OperationResult.stop(
+                        OperationStatus.CANCELLED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="CANCELLED",
+                                severity=Severity.WARNING,
+                                stage="reconstruction.block_tracing",
+                                message="Block tracing cancelled",
+                            ),
+                        ),
+                    )
                 step += 1
                 if step > maximum_steps:
                     return OperationResult.stop(
@@ -716,19 +897,6 @@ class BlockTracer:
                     )
 
                 current_key = (current.face_id, current.orientation)
-                if current_key in used:
-                    return OperationResult.stop(
-                        OperationStatus.FAILED,
-                        diagnostics=(
-                            Diagnostic(
-                                code="BLOCK_TRACE_STALLED",
-                                severity=Severity.ERROR,
-                                stage="reconstruction.block_tracing",
-                                message="Face use repeated before shell closure",
-                            ),
-                        ),
-                    )
-
                 used.add(current_key)
                 shell_face_uses.append(current)
                 result = bucket.add_face_use(current, cleanup.arrangement)
@@ -743,6 +911,7 @@ class BlockTracer:
                     tuple[
                         EdgeId,
                         FaceUse,
+                        list[FaceUse],
                         OperationResult[FaceUse],
                     ],
                 ] = {}
@@ -787,32 +956,30 @@ class BlockTracer:
                         )
                     ]
                     if not candidates:
-                        continue
-                    source_face_use = bucket.unmatched_source(
-                        base_edge_id
-                    ) or current
+                        return OperationResult.stop(
+                            OperationStatus.FAILED,
+                            diagnostics=(
+                                Diagnostic(
+                                    code="BLOCK_TRACE_STALLED",
+                                    severity=Severity.ERROR,
+                                    stage="reconstruction.block_tracing",
+                                    message="No next face can cancel an unmatched edge",
+                                ),
+                            ),
+                        )
+                    source_face_use = (
+                        bucket.unmatched_source(base_edge_id) or current
+                    )
                     edge_options[base_edge_id] = (
                         desired_edge_id,
                         source_face_use,
+                        candidates,
                         self._candidate_result(
                             source_face_use,
                             desired_edge_id,
                             candidates,
                             cleanup.arrangement,
                             angle_tolerance,
-                        ),
-                    )
-
-                if not edge_options:
-                    return OperationResult.stop(
-                        OperationStatus.FAILED,
-                        diagnostics=(
-                            Diagnostic(
-                                code="BLOCK_TRACE_STALLED",
-                                severity=Severity.ERROR,
-                                stage="reconstruction.block_tracing",
-                                message="No next face can cancel an unmatched edge",
-                            ),
                         ),
                     )
 
@@ -837,55 +1004,94 @@ class BlockTracer:
                             + oriented_edges[: entry_index + 1]
                         )
                     else:
-                        first_edge = min(
-                            oriented_edges,
-                            key=lambda edge_id: self._edge_key(
-                                edge_id,
-                                cleanup.arrangement,
+                        oriented_points = self._oriented_points(
+                            face_use,
+                            cleanup.arrangement,
+                        )
+                        if len(oriented_points) != len(oriented_edges) or not oriented_points:
+                            return OperationResult.stop(
+                                OperationStatus.FAILED,
+                                diagnostics=(
+                                    Diagnostic(
+                                        code="INVALID_EDGE_INCIDENCE",
+                                        severity=Severity.ERROR,
+                                        stage="reconstruction.block_tracing",
+                                        message="Face loop edges and points are inconsistent",
+                                    ),
+                                ),
+                            )
+                        point_keys = [
+                            _coordinate_key(
+                                point,
                                 grid_size_m,
                                 use_quantized=use_quantized_keys,
-                            ),
-                        )
-                        first_index = oriented_edges.index(first_edge)
+                            )
+                            for point in oriented_points
+                        ]
+                        min_index = point_keys.index(min(point_keys))
                         oriented_edges = (
-                            oriented_edges[first_index:]
-                            + oriented_edges[:first_index]
+                            oriented_edges[min_index:]
+                            + oriented_edges[:min_index]
                         )
                     for edge_id in oriented_edges:
                         base_edge_id = bucket._base_edge_id(edge_id)
+                        if base_edge_id is None:
+                            return OperationResult.stop(
+                                OperationStatus.FAILED,
+                                diagnostics=(
+                                    Diagnostic(
+                                        code="INVALID_EDGE_INCIDENCE",
+                                        severity=Severity.ERROR,
+                                        stage="reconstruction.block_tracing",
+                                        message="Face references an unknown edge",
+                                    ),
+                                ),
+                            )
                         if (
                             base_edge_id in edge_options
                             and base_edge_id not in ordered_base_edges
                         ):
                             ordered_base_edges.append(base_edge_id)
 
+                remaining_unmatched: list[tuple[tuple, EdgeId]] = []
+                for base_edge_id in edge_options:
+                    if base_edge_id in ordered_base_edges:
+                        continue
+                    key = _require_edge_key(base_edge_id)
+                    if key is None:
+                        return OperationResult.stop(
+                            OperationStatus.FAILED,
+                            diagnostics=(
+                                Diagnostic(
+                                    code="INVALID_EDGE_INCIDENCE",
+                                    severity=Severity.ERROR,
+                                    stage="reconstruction.block_tracing",
+                                    message="Unmatched edge has degenerate key",
+                                ),
+                            ),
+                        )
+                    remaining_unmatched.append((key, base_edge_id))
+                remaining_unmatched.sort(key=lambda item: item[0])
                 ordered_base_edges.extend(
-                    sorted(
-                        (
-                            base_edge_id
-                            for base_edge_id in edge_options
-                            if base_edge_id not in ordered_base_edges
-                        ),
-                        key=lambda edge_id: self._edge_key(
-                            edge_id,
-                            cleanup.arrangement,
-                            grid_size_m,
-                            use_quantized=use_quantized_keys,
-                        ),
-                    )
+                    base_edge_id for _key, base_edge_id in remaining_unmatched
                 )
 
-                successful_edges = [
+                for base_edge_id in ordered_base_edges:
+                    selection = edge_options[base_edge_id][3]
+                    if not selection.is_success or selection.value is None:
+                        return selection
+
+                single_candidate_edges = [
                     base_edge_id
                     for base_edge_id in ordered_base_edges
-                    if edge_options[base_edge_id][2].is_success
+                    if len(edge_options[base_edge_id][2]) == 1
                 ]
                 selected_edge_id = (
-                    successful_edges[0]
-                    if successful_edges
+                    single_candidate_edges[0]
+                    if single_candidate_edges
                     else ordered_base_edges[0]
                 )
-                desired_edge_id, _source_face_use, selection = (
+                desired_edge_id, _source_face_use, _cands, selection = (
                     edge_options[selected_edge_id]
                 )
                 if not selection.is_success or selection.value is None:
@@ -908,7 +1114,7 @@ class BlockTracer:
                     face_uses=tuple(
                         FaceUse(
                             face_use_id=FaceUseId(
-                                face_use_index + index
+                                output_face_use_index + index
                             ),
                             face_id=face_use.face_id,
                             orientation=face_use.orientation,
@@ -917,6 +1123,6 @@ class BlockTracer:
                     ),
                 )
             )
-            face_use_index += len(shell_face_uses)
+            output_face_use_index += len(shell_face_uses)
 
         return OperationResult.ok(tuple(shells))

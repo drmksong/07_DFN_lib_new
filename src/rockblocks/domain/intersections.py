@@ -4,9 +4,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from rockblocks.domain._arrays import readonly_float_array
 from rockblocks.domain.geometry import SurfaceRegion
 from rockblocks.domain.ids import GeometryRef, SurfaceId, TraceId
-from rockblocks.geometry.arrays import readonly_float_array
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,3 +85,18 @@ class SurfaceClipResult:
     area_regions: tuple[SurfaceRegion, ...]
     line_contacts_xyz: tuple[np.ndarray, ...]
     point_contacts_xyz: tuple[np.ndarray, ...]
+
+    def __post_init__(self) -> None:
+        lines = tuple(
+            readonly_float_array(line, expected_shape=(None, 3))
+            for line in self.line_contacts_xyz
+        )
+        for line in lines:
+            if line.shape[0] < 2:
+                raise ValueError("Line contact must contain at least two points")
+        points = tuple(
+            readonly_float_array(point, expected_shape=(3,))
+            for point in self.point_contacts_xyz
+        )
+        object.__setattr__(self, "line_contacts_xyz", lines)
+        object.__setattr__(self, "point_contacts_xyz", points)

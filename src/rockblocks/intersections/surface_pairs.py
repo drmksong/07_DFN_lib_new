@@ -1,10 +1,10 @@
 """Finite-surface pair intersection service."""
 
+from rockblocks.application.context import RunContext
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
-from rockblocks.domain.intersections import SurfaceIntersectionSet
-from rockblocks.domain.intersections import IntersectionTrace
 from rockblocks.domain.ids import TraceId
+from rockblocks.domain.intersections import IntersectionTrace, SurfaceIntersectionSet
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.working import WorkingModel
 from rockblocks.geometry.backend.protocol import GeometryBackend
@@ -25,6 +25,7 @@ class SurfaceIntersectionService:
         working: WorkingModel,
         *,
         model_revision: str | None = None,
+        context: RunContext | None = None,
     ) -> OperationResult[SurfaceIntersectionSet]:
         revision = model_revision or working.model_revision
         traces = []
@@ -32,31 +33,69 @@ class SurfaceIntersectionService:
         coplanar_overlaps = []
 
         surfaces = tuple(working.surfaces)
-        for i, first in enumerate(surfaces):
-            for second in surfaces[i + 1 :]:
-                result = self.backend.intersect_surface_pair(
-                    first,
-                    second,
-                    model_revision=revision,
-                )
-                if not result.is_success:
-                    return result
-                value = result.value
-                if value is None:
-                    return OperationResult.stop(
-                        OperationStatus.FAILED,
-                        diagnostics=(
-                            Diagnostic(
-                                code="INVALID_EDGE_INCIDENCE",
-                                severity=Severity.ERROR,
-                                stage="intersections.surface_pairs",
-                                message="Surface intersection returned success without a result",
-                            ),
+        surface_by_id = {surface.surface_id: surface for surface in surfaces}
+        if context is not None:
+            tolerance = context.config.tolerances.position_residual_m
+        elif hasattr(self.backend, "_tolerances"):
+            tolerance = float(getattr(self.backend, "_tolerances").position_residual_m)
+        else:
+            tolerance = 1e-10
+        expansion_m = 10.0 * tolerance
+
+        candidate_pairs = self.spatial_index.candidate_surface_pairs(
+            surfaces,
+            expansion_m=expansion_m,
+        )
+        for first_id, second_id in candidate_pairs:
+            if context is not None and context.cancellation.is_cancelled:
+                return OperationResult.stop(
+                    OperationStatus.CANCELLED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="CANCELLED",
+                            severity=Severity.WARNING,
+                            stage="intersections.surface_pairs",
+                            message="Surface intersection cancelled",
                         ),
-                    )
-                traces.extend(value.traces)
-                point_contacts.extend(value.point_contacts)
-                coplanar_overlaps.extend(value.coplanar_overlaps)
+                    ),
+                )
+            first = surface_by_id.get(first_id)
+            second = surface_by_id.get(second_id)
+            if first is None or second is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="REVISION_MISMATCH",
+                            severity=Severity.ERROR,
+                            stage="intersections.surface_pairs",
+                            message="Spatial index returned an unknown surface ID",
+                        ),
+                    ),
+                )
+            result = self.backend.intersect_surface_pair(
+                first,
+                second,
+                model_revision=revision,
+            )
+            if not result.is_success:
+                return result
+            value = result.value
+            if value is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="intersections.surface_pairs",
+                            message="Surface intersection returned success without a result",
+                        ),
+                    ),
+                )
+            traces.extend(value.traces)
+            point_contacts.extend(value.point_contacts)
+            coplanar_overlaps.extend(value.coplanar_overlaps)
 
         global_traces = tuple(
             IntersectionTrace(

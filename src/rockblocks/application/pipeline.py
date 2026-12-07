@@ -330,8 +330,9 @@ class ReconstructionPipeline:
             working,
             context.config.verification_profile,
             context,
+            source_model=source,
+            input_check_result=input_check,
         )
-        report_ref = write_verification_summary(report, context)
         approval = self.verification.approve(
             candidate.value,
             interfaces.value,
@@ -339,6 +340,7 @@ class ReconstructionPipeline:
             context,
         )
         if not approval.is_success or approval.value is None:
+            report_ref = write_verification_summary(report, context)
             result = ReconstructionRunResult(
                 status=approval.status,
                 working_model=working,
@@ -357,7 +359,7 @@ class ReconstructionPipeline:
             candidate_system=candidate.value,
             validated_system=approval.value,
             diagnostics=(),
-            verification_report_ref=report_ref,
+            verification_report_ref=approval.value.verification_report_ref,
             run_manifest_ref="manifest.json",
         )
         write_run_manifest(result, context)

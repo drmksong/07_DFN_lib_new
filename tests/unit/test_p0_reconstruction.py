@@ -1,9 +1,11 @@
-from pathlib import Path
-
 from dataclasses import replace
+import math
+from pathlib import Path
 
 import numpy as np
 import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.p0]
 
 from rockblocks.application.config import ToleranceConfig
 from rockblocks.application.context import RunContext
@@ -54,6 +56,7 @@ from rockblocks.reconstruction.face_tracing import FaceTracer
 from rockblocks.reconstruction.region_classification import RegionClassifier
 from rockblocks.reconstruction.shell_grouping import (
     ShellGrouper,
+    ShellGroupingResult,
 )
 from tests.fixtures.builders import reference_case, system_config
 from tests.unit.test_p0_verification import make_context
@@ -267,6 +270,7 @@ def test_face_cleanup_excludes_isolated_face() -> None:
     result = FaceCleanupService().classify(arrangement)
 
     assert result.status == OperationStatus.FAILED
+    assert any(d.code == "FACE_TRACE_FAILED" for d in result.diagnostics)
 
 
 def test_edge_cancellation_bucket_and_block_tracer() -> None:
@@ -300,6 +304,7 @@ def test_edge_cancellation_bucket_and_block_tracer() -> None:
         context=None,
     )
     assert tracer_result.status == OperationStatus.FAILED
+    assert any(d.code == "BLOCK_TRACE_STALLED" for d in tracer_result.diagnostics)
 
 
 def test_shell_grouping_and_region_classification_square() -> None:
@@ -316,22 +321,10 @@ def test_shell_grouping_and_region_classification_square() -> None:
         working,
         context=None,
     )
-    assert grouping.status in (
-        OperationStatus.SUCCESS,
-        OperationStatus.UNCERTAIN,
-        OperationStatus.UNSUPPORTED,
+    assert grouping.status == OperationStatus.UNCERTAIN
+    assert any(
+        d.code == "UNCERTAIN_GEOMETRIC_PREDICATE" for d in grouping.diagnostics
     )
-
-    if grouping.status == OperationStatus.SUCCESS:
-        classification = RegionClassifier(backend).classify(
-            grouping.value,
-            arrangement,
-            working,
-            context=None,
-        )
-        assert classification.status == OperationStatus.SUCCESS
-        assert classification.value is not None
-        assert len(classification.value.blocks) == 1
 
 
 def test_tetrahedron_block_trace_grouping_and_classification() -> None:
@@ -342,16 +335,10 @@ def test_tetrahedron_block_trace_grouping_and_classification() -> None:
     assert face_cleanup.value.active_face_ids == tuple(
         face.face_id for face in arrangement.faces
     )
-    cleanup = FaceCleanupResult(
-        arrangement=arrangement,
-        active_face_ids=tuple(face.face_id for face in arrangement.faces),
-        excluded_face_ids=(),
-        unresolved_face_ids=(),
-    )
     backend = PythonGeometryBackend(tolerances())
 
     traced = BlockTracer(backend).trace_shells(
-        cleanup,
+        face_cleanup.value,
         working,
         context=None,
     )
@@ -871,3 +858,712 @@ def test_ut_fac_006_rejects_uncontained_exterior_complement(
         diagnostic.code == "UNSUPPORTED_GEOMETRY"
         for diagnostic in result.diagnostics
     )
+
+
+
+# ---------------------------------------------------------------------------
+# Comprehensive Phase 4 UT coverage (P4-01 .. P4-13)
+# ---------------------------------------------------------------------------
+
+
+def _surface_network(
+    points_3d: list[np.ndarray],
+    undirected_edges: list[tuple[int, int, tuple[int, ...]]],
+    *,
+    revision: str = "test",
+) -> EdgeNetwork:
+    vertices = tuple(
+        Vertex(VertexId(i), pt, (), ())
+        for i, pt in enumerate(points_3d)
+    )
+    directed: list[DirectedEdge] = []
+    next_eid = 0
+    for u, v, sids in undirected_edges:
+        fwd = EdgeId(next_eid)
+        rev = EdgeId(next_eid + 1)
+        next_eid += 2
+        surf_ids = tuple(SurfaceId(s) for s in sids)
+        directed.append(DirectedEdge(fwd, VertexId(u), VertexId(v), rev, surf_ids))
+        directed.append(DirectedEdge(rev, VertexId(v), VertexId(u), fwd, surf_ids))
+    return EdgeNetwork(
+        vertices=VertexTable(vertices=vertices, model_revision=revision),
+        edges=tuple(directed),
+        trace_edge_ids={},
+        model_revision=revision,
+    )
+
+
+def _xy_working(
+    *,
+    outer: list[list[float]] | None = None,
+    hole_loops: tuple[np.ndarray, ...] = (),
+    surface_id: int = 1,
+    revision: str = "test",
+) -> WorkingModel:
+    outer_pts = outer or [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+    return WorkingModel(
+        model_revision=revision,
+        surfaces=(
+            CuttingSurface(
+                surface_id=SurfaceId(surface_id),
+                region=PolygonRegion(
+                    frame=LocalFrame(origin_xyz=np.zeros(3), basis_xyz=np.eye(3)),
+                    outer_loop_uv=np.array(outer_pts, dtype=float),
+                    hole_loops_uv=hole_loops,
+                ),
+                source=SourceReference(source_ids=(f"s-{surface_id}",)),
+                boundary_roles=frozenset(),
+            ),
+        ),
+        source_model_ref="source",
+        change_records=(),
+    )
+
+
+def _closed_box_shell(
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    *,
+    inward: bool = False,
+    shell_id: int = 0,
+    start_vid: int = 0,
+    start_eid: int = 0,
+    start_fid: int = 0,
+) -> tuple[list[Vertex], list[DirectedEdge], list[FacePatch], Shell]:
+    corners = [
+        np.array([x0, y0, z0]),  # 0
+        np.array([x1, y0, z0]),  # 1
+        np.array([x1, y1, z0]),  # 2
+        np.array([x0, y1, z0]),  # 3
+        np.array([x0, y0, z1]),  # 4
+        np.array([x1, y0, z1]),  # 5
+        np.array([x1, y1, z1]),  # 6
+        np.array([x0, y1, z1]),  # 7
+    ]
+    vertices = [
+        Vertex(VertexId(start_vid + idx), pt, (), ())
+        for idx, pt in enumerate(corners)
+    ]
+    edge_pairs: list[tuple[int, int]] = []
+    directed_edges: list[DirectedEdge] = []
+    pair_to_fwd: dict[tuple[int, int], EdgeId] = {}
+    pair_to_rev: dict[tuple[int, int], EdgeId] = {}
+
+    def _get_directed(u: int, v: int) -> EdgeId:
+        if u < v:
+            key = (u, v)
+            if key not in pair_to_fwd:
+                fwd = EdgeId(start_eid + len(directed_edges))
+                rev = EdgeId(start_eid + len(directed_edges) + 1)
+                pair_to_fwd[key] = fwd
+                pair_to_rev[key] = rev
+                directed_edges.append(
+                    DirectedEdge(fwd, VertexId(start_vid + u), VertexId(start_vid + v), rev, ())
+                )
+                directed_edges.append(
+                    DirectedEdge(rev, VertexId(start_vid + v), VertexId(start_vid + u), fwd, ())
+                )
+                edge_pairs.append(key)
+            return pair_to_fwd[key]
+        key = (v, u)
+        _get_directed(v, u)
+        return pair_to_rev[key]
+
+    # Outward-CCW corner quads
+    quads = (
+        (0, 3, 2, 1),  # z=z0 bottom (-z normal)
+        (4, 5, 6, 7),  # z=z1 top (+z normal)
+        (0, 1, 5, 4),  # y=y0 front (-y normal)
+        (2, 3, 7, 6),  # y=y1 back (+y normal)
+        (3, 0, 4, 7),  # x=x0 left (-x normal)
+        (1, 2, 6, 5),  # x=x1 right (+x normal)
+    )
+    faces: list[FacePatch] = []
+    face_uses: list[FaceUse] = []
+    orient = -1 if inward else 1
+    for q_idx, quad in enumerate(quads):
+        loop = tuple(_get_directed(quad[i], quad[(i + 1) % 4]) for i in range(4))
+        fid = FaceId(start_fid + q_idx)
+        faces.append(
+            FacePatch(
+                fid,
+                (),
+                EdgeLoop(loop),
+                (),
+                SourceReference(source_ids=(f"box-{shell_id}",)),
+            )
+        )
+        face_uses.append(FaceUse(FaceUseId(start_fid + q_idx), fid, orient))
+    shell = Shell(ShellId(shell_id), tuple(face_uses))
+    return vertices, directed_edges, faces, shell
+
+
+def test_ut_cln_001_002_003_edge_cleanup_pruning_and_isolation() -> None:
+    # Closed triangle (0-1-2) with 2-step dangling tail (2-3-4) on surface 1,
+    # and an open chain (0-1-3) on surface 2 (UT-CLN-001, UT-CLN-002, UT-CLN-003).
+    network = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([1.0, 0.0, 0.0]),
+            np.array([0.5, 1.0, 0.0]),
+            np.array([2.0, 1.0, 0.0]),
+            np.array([3.0, 1.0, 0.0]),
+        ],
+        [
+            (0, 1, (1, 2)),
+            (1, 2, (1,)),
+            (2, 0, (1,)),
+            (2, 3, (1,)),
+            (3, 4, (1,)),
+            (1, 3, (2,)),
+        ],
+    )
+    res = EdgeCleanupService().build_active_view(network)
+    assert res.status == OperationStatus.SUCCESS
+    assert res.value is not None
+
+    # Surface 1 keeps the 3 undirected edges of triangle 0-1-2 (= 6 directed) and excludes 2-3, 3-4 (= 4 directed)
+    assert len(res.value.active_edge_ids_by_surface[SurfaceId(1)]) == 6
+    assert len(res.value.excluded_edge_ids_by_surface[SurfaceId(1)]) == 4
+    # Surface 2 open chain collapses completely without disturbing Surface 1's active edge (0,1)
+    assert res.value.active_edge_ids_by_surface[SurfaceId(2)] == ()
+    assert len(res.value.excluded_edge_ids_by_surface[SurfaceId(2)]) == 4
+
+
+def test_ut_fac_001_002_003_triangle_concave_and_early_vertex_revisit() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    working = _xy_working(outer=[[-1.0, -1.0], [5.0, -1.0], [5.0, 5.0], [-1.0, 5.0]])
+
+    # UT-FAC-001: Triangle + Square on same surface (touching at edge 1-2? keep disjoint separate edges)
+    tri_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([1.0, 0.0, 0.0]),
+            np.array([0.0, 1.0, 0.0]),
+        ],
+        [(0, 1, (1,)), (1, 2, (1,)), (2, 0, (1,))],
+    )
+    tri_view = EdgeCleanupService().build_active_view(tri_net).value
+    assert tri_view is not None
+    tri_res = FaceTracer(backend).trace(tri_view, working)
+    assert tri_res.status == OperationStatus.SUCCESS
+    assert tri_res.value is not None
+    assert len(tri_res.value.faces) == 1
+
+    # UT-FAC-002: Concave L-shaped simple polygon
+    l_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([2.0, 0.0, 0.0]),
+            np.array([2.0, 1.0, 0.0]),
+            np.array([1.0, 1.0, 0.0]),
+            np.array([1.0, 2.0, 0.0]),
+            np.array([0.0, 2.0, 0.0]),
+        ],
+        [
+            (0, 1, (1,)),
+            (1, 2, (1,)),
+            (2, 3, (1,)),
+            (3, 4, (1,)),
+            (4, 5, (1,)),
+            (5, 0, (1,)),
+        ],
+    )
+    l_view = EdgeCleanupService().build_active_view(l_net).value
+    assert l_view is not None
+    l_res = FaceTracer(backend).trace(l_view, working)
+    assert l_res.status == OperationStatus.SUCCESS
+    assert l_res.value is not None
+    assert len(l_res.value.faces) == 1
+    assert len(l_res.value.faces[0].outer_loop.edge_ids) == 6
+
+    # UT-FAC-003: Two triangles sharing only start vertex 0 (figure-8 walk touches start vertex mid-walk)
+    bowtie_touch_net = _surface_network(
+        [
+            np.array([1.0, 1.0, 0.0]),  # 0 shared pinch vertex
+            np.array([0.0, 0.0, 0.0]),
+            np.array([2.0, 0.0, 0.0]),
+            np.array([0.0, 2.0, 0.0]),
+            np.array([2.0, 2.0, 0.0]),
+        ],
+        [
+            (0, 1, (1,)),
+            (1, 2, (1,)),
+            (2, 0, (1,)),
+            (0, 3, (1,)),
+            (3, 4, (1,)),
+            (4, 0, (1,)),
+        ],
+    )
+    bt_view = EdgeCleanupService().build_active_view(bowtie_touch_net).value
+    assert bt_view is not None
+    bt_res = FaceTracer(backend).trace(bt_view, working)
+    # Each triangle closes properly without cutting short on vertex 0, and nested negative check may reject pinched outer;
+    # at minimum neither triangle merges across vertex 0 into a 6-edge loop!
+    if bt_res.is_success and bt_res.value is not None:
+        assert all(len(f.outer_loop.edge_ids) == 3 for f in bt_res.value.faces)
+
+
+def test_ut_fac_004_005_006_rejects_hole_self_intersection_and_bridge() -> None:
+    backend = PythonGeometryBackend(tolerances())
+
+    # UT-FAC-004a: SurfaceRegion itself has hole_loops_uv -> UNSUPPORTED even when edges form clean square
+    hole_working = _xy_working(
+        hole_loops=(np.array([[2.0, 2.0], [4.0, 2.0], [3.0, 4.0]], dtype=float),),
+    )
+    sq_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([10.0, 0.0, 0.0]),
+            np.array([10.0, 10.0, 0.0]),
+            np.array([0.0, 10.0, 0.0]),
+        ],
+        [(0, 1, (1,)), (1, 2, (1,)), (2, 3, (1,)), (3, 0, (1,))],
+    )
+    sq_view = EdgeCleanupService().build_active_view(sq_net).value
+    assert sq_view is not None
+    res_hole_region = FaceTracer(backend).trace(sq_view, hole_working)
+    assert res_hole_region.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_GEOMETRY" for d in res_hole_region.diagnostics)
+
+    # UT-FAC-004b (P4-01 counterexample): Disconnected inner square hole inside outer square -> UNSUPPORTED
+    working = _xy_working()
+    nested_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([10.0, 0.0, 0.0]),
+            np.array([10.0, 10.0, 0.0]),
+            np.array([0.0, 10.0, 0.0]),
+            np.array([2.0, 2.0, 0.0]),
+            np.array([6.0, 2.0, 0.0]),
+            np.array([6.0, 6.0, 0.0]),
+            np.array([2.0, 6.0, 0.0]),
+        ],
+        [
+            (0, 1, (1,)),
+            (1, 2, (1,)),
+            (2, 3, (1,)),
+            (3, 0, (1,)),
+            (4, 5, (1,)),
+            (5, 6, (1,)),
+            (6, 7, (1,)),
+            (7, 4, (1,)),
+        ],
+    )
+    nested_view = EdgeCleanupService().build_active_view(nested_net).value
+    assert nested_view is not None
+    res_nested = FaceTracer(backend).trace(nested_view, working)
+    assert res_nested.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_GEOMETRY" for d in res_nested.diagnostics)
+
+    # UT-FAC-004c: Slit/bridge connecting outer and inner square -> UNSUPPORTED
+    bridge_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([10.0, 0.0, 0.0]),
+            np.array([10.0, 10.0, 0.0]),
+            np.array([0.0, 10.0, 0.0]),
+            np.array([2.0, 2.0, 0.0]),
+            np.array([6.0, 2.0, 0.0]),
+            np.array([6.0, 6.0, 0.0]),
+            np.array([2.0, 6.0, 0.0]),
+        ],
+        [
+            (0, 1, (1,)),
+            (1, 2, (1,)),
+            (2, 3, (1,)),
+            (3, 0, (1,)),
+            (0, 4, (1,)),
+            (4, 5, (1,)),
+            (5, 6, (1,)),
+            (6, 7, (1,)),
+            (7, 4, (1,)),
+        ],
+    )
+    bridge_view = EdgeCleanupService().build_active_view(bridge_net).value
+    assert bridge_view is not None
+    res_bridge = FaceTracer(backend).trace(bridge_view, working)
+    assert res_bridge.status == OperationStatus.UNSUPPORTED
+
+    # UT-FAC-005 (P4-04 counterexample): Asymmetric self-intersecting bowtie quad -> FAILED(FACE_TRACE_FAILED)
+    bowtie_net = _surface_network(
+        [
+            np.array([0.0, 0.0, 0.0]),
+            np.array([2.0, 2.0, 0.0]),
+            np.array([2.0, 0.0, 0.0]),
+            np.array([0.0, 1.0, 0.0]),
+        ],
+        [(0, 1, (1,)), (1, 2, (1,)), (2, 3, (1,)), (3, 0, (1,))],
+    )
+    bowtie_view = EdgeCleanupService().build_active_view(bowtie_net).value
+    assert bowtie_view is not None
+    res_bowtie = FaceTracer(backend).trace(bowtie_view, working)
+    assert res_bowtie.status == OperationStatus.FAILED
+    assert any(d.code == "FACE_TRACE_FAILED" for d in res_bowtie.diagnostics)
+
+
+def test_ut_fcl_002_chained_face_cleanup_and_unknown_edge_rejection() -> None:
+    working, arrangement = make_tetrahedron_system_inputs()
+    del working
+    # Append an isolated extra edge & two chained isolated faces attached to tetrahedron
+    extra_v = Vertex(VertexId(4), np.array([2.0, 0.0, 0.0]), (), ())
+    extra_e1_f = EdgeId(12)
+    extra_e1_r = EdgeId(13)
+    extra_e2_f = EdgeId(14)
+    extra_e2_r = EdgeId(15)
+    extra_edges = (
+        DirectedEdge(extra_e1_f, VertexId(1), VertexId(4), extra_e1_r, ()),
+        DirectedEdge(extra_e1_r, VertexId(4), VertexId(1), extra_e1_f, ()),
+        DirectedEdge(extra_e2_f, VertexId(4), VertexId(0), extra_e2_r, ()),
+        DirectedEdge(extra_e2_r, VertexId(0), VertexId(4), extra_e2_f, ()),
+    )
+    isolated_face = FacePatch(
+        face_id=FaceId(4),
+        support_surface_ids=(SurfaceId(4),),
+        outer_loop=EdgeLoop((EdgeId(0), extra_e1_f, extra_e2_f)),
+        inner_loops=(),
+        source=SourceReference(source_ids=("dangling",)),
+    )
+    extended = replace(
+        arrangement,
+        network=replace(
+            arrangement.network,
+            vertices=VertexTable((*arrangement.network.vertices.vertices, extra_v), "tetra"),
+            edges=(*arrangement.network.edges, *extra_edges),
+        ),
+        faces=(*arrangement.faces, isolated_face),
+    )
+    res = FaceCleanupService().classify(extended)
+    assert res.status == OperationStatus.SUCCESS
+    assert res.value is not None
+    assert res.value.active_face_ids == (FaceId(0), FaceId(1), FaceId(2), FaceId(3))
+    assert res.value.excluded_face_ids == (FaceId(4),)
+
+    # P4-10: Face referencing unknown EdgeId must return FAILED (INVALID_EDGE_INCIDENCE)
+    bad_face = FacePatch(
+        face_id=FaceId(5),
+        support_surface_ids=(SurfaceId(5),),
+        outer_loop=EdgeLoop((EdgeId(999), EdgeId(998), EdgeId(997))),
+        inner_loops=(),
+        source=SourceReference(source_ids=("bad",)),
+    )
+    bad_arr = replace(arrangement, faces=(*arrangement.faces, bad_face))
+    bad_res = FaceCleanupService().classify(bad_arr)
+    assert bad_res.status == OperationStatus.FAILED
+    assert any(d.code == "INVALID_EDGE_INCIDENCE" for d in bad_res.diagnostics)
+
+
+def test_ut_bkt_001_002_003_edge_cancellation_bucket_contracts() -> None:
+    _working, arrangement = make_tetrahedron_system_inputs()
+    bucket = EdgeCancellationBucket(arrangement.network)
+
+    # UT-BKT-001: 4 tetrahedron faces cancel to empty and record sources
+    for face_idx in range(4):
+        res = bucket.add_face_use(
+            FaceUse(FaceUseId(face_idx), FaceId(face_idx), 1),
+            arrangement,
+        )
+        assert res.status == OperationStatus.SUCCESS
+    assert bucket.is_empty()
+    assert len(bucket.sources(EdgeId(0))) == 2
+
+    # UT-BKT-002: duplicate FaceUse or same-direction reuse fails cleanly
+    same_dir_bucket = EdgeCancellationBucket(arrangement.network)
+    assert (
+        same_dir_bucket.add_face_use(FaceUse(FaceUseId(0), FaceId(0), 1), arrangement).status
+        == OperationStatus.SUCCESS
+    )
+    dup_res = same_dir_bucket.add_face_use(
+        FaceUse(FaceUseId(1), FaceId(0), 1),
+        arrangement,
+    )
+    assert dup_res.status == OperationStatus.FAILED
+    assert any(d.code == "INVALID_EDGE_INCIDENCE" for d in dup_res.diagnostics)
+
+    # UT-BKT-002b: two different faces sharing EdgeId(0) in SAME direction -> FAILED
+    shared_dir_bucket = EdgeCancellationBucket(arrangement.network)
+    # Face 2 has EdgeId(0) in +1; Face 0 uses reverse EdgeId(6) -> EdgeId(0)'s base edge in -1 with orientation=-1
+    assert (
+        shared_dir_bucket.add_face_use(FaceUse(FaceUseId(0), FaceId(2), 1), arrangement).status
+        == OperationStatus.SUCCESS
+    )
+    res_same = shared_dir_bucket.add_face_use(
+        FaceUse(FaceUseId(1), FaceId(0), -1),
+        arrangement,
+    )
+    assert res_same.status == OperationStatus.FAILED
+    assert any(d.code == "INVALID_EDGE_INCIDENCE" for d in res_same.diagnostics)
+
+    # UT-BKT-003 (P4-02 counterexample): 3rd/4th non-manifold use (+1, -1, +1) -> UNSUPPORTED
+    _, _, faces, _ = _closed_box_shell(0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
+    # Build two faces that BOTH cancel EdgeId(0) along EdgeId(0) (+1, -1) and add a 3rd wing on +1
+    wing_arr = replace(
+        arrangement,
+        faces=(
+            *arrangement.faces,
+            replace(arrangement.faces[2], face_id=FaceId(4)),
+        ),
+    )
+    nm_bucket = EdgeCancellationBucket(wing_arr.network)
+    assert nm_bucket.add_face_use(FaceUse(FaceUseId(0), FaceId(0), 1), wing_arr).is_success
+    assert nm_bucket.add_face_use(FaceUse(FaceUseId(1), FaceId(2), 1), wing_arr).is_success
+    nm_res = nm_bucket.add_face_use(FaceUse(FaceUseId(2), FaceId(4), 1), wing_arr)
+    assert nm_res.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_MULTI_SURFACE_EVENT" for d in nm_res.diagnostics)
+    del faces
+
+
+def test_ut_blk_001_003_004_005_wedge_ties_and_degenerate_keys() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    tracer = BlockTracer(backend)
+
+    # UT-BLK-001: Convex (pi/2) vs Concave (3pi/2) wedge selection order
+    arrangement_wedge, uses, desired_edge = _candidate_angle_arrangement(
+        (
+            np.array([0.0, 1.0, 0.0]),   # candidate 1 -> concave 3pi/2
+            np.array([0.0, -1.0, 0.0]),  # candidate 2 -> convex pi/2 (must win!)
+        )
+    )
+    res_wedge = tracer._candidate_result(
+        uses[0],
+        desired_edge,
+        list(uses[1:]),
+        arrangement_wedge,
+        tolerances().angle_rad,
+    )
+    assert res_wedge.status == OperationStatus.SUCCESS
+    assert res_wedge.value == uses[2]
+
+    # UT-BLK-004b: Coplanar zero-angle -> UNSUPPORTED (UNSUPPORTED_COPLANAR_OVERLAP)
+    arr_coplanar, uses_cop, edge_cop = _candidate_angle_arrangement(
+        (np.array([0.0, 0.0, 1.0]),)
+    )
+    res_cop = tracer._candidate_result(
+        uses_cop[0],
+        edge_cop,
+        list(uses_cop[1:]),
+        arr_coplanar,
+        tolerances().angle_rad,
+    )
+    assert res_cop.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_COPLANAR_OVERLAP" for d in res_cop.diagnostics)
+
+    # UT-BLK-004c (P4-06 counterexample!): Tiny acute wedge delta = 5e-13 rad (< 1e-2*angle_rad!)
+    # With distinct support surfaces, MUST be UNCERTAIN (not UNSUPPORTED_COPLANAR_OVERLAP!)
+    delta = 5e-13
+    arr_tiny, uses_tiny, edge_tiny = _candidate_angle_arrangement(
+        (np.array([0.0, math.sin(delta), math.cos(delta)]),)
+    )
+    arr_tiny = replace(
+        arr_tiny,
+        faces=(
+            replace(arr_tiny.faces[0], support_surface_ids=(SurfaceId(10),)),
+            replace(arr_tiny.faces[1], support_surface_ids=(SurfaceId(11),)),
+        ),
+    )
+    res_tiny = tracer._candidate_result(
+        uses_tiny[0],
+        edge_tiny,
+        list(uses_tiny[1:]),
+        arr_tiny,
+        tolerances().angle_rad,
+    )
+    assert res_tiny.status == OperationStatus.UNCERTAIN
+    assert any(d.code == "UNCERTAIN_GEOMETRIC_PREDICATE" for d in res_tiny.diagnostics)
+
+    # UT-BLK-005c: same-source duplicate FaceUse tie -> FAILED (INVALID_EDGE_INCIDENCE)
+    working_sq, arr_sq = make_square_arrangement()
+    dup_same_source = replace(
+        arr_sq,
+        faces=(arr_sq.faces[0], replace(arr_sq.faces[0], face_id=FaceId(1))),
+    )
+    res_dup_src = tracer.trace_shells(
+        FaceCleanupResult(dup_same_source, (FaceId(0), FaceId(1)), (), ()),
+        working_sq,
+        context=None,
+    )
+    assert res_dup_src.status == OperationStatus.FAILED
+    assert any(d.code == "INVALID_EDGE_INCIDENCE" for d in res_dup_src.diagnostics)
+
+
+def test_ut_blk_003_resource_limit_and_p4_08_cancellation(tmp_path: Path) -> None:
+    backend = PythonGeometryBackend(tolerances())
+    working_tetra, arrangement_tetra = make_tetrahedron_system_inputs()
+    cleanup_tetra = FaceCleanupService().classify(arrangement_tetra).value
+    assert cleanup_tetra is not None
+
+    limit_cfg = replace(system_config(), maximum_trace_steps=2)
+    limit_ctx = make_context(tmp_path / "limit_run", config=limit_cfg)
+    limit_res = BlockTracer(backend).trace_shells(cleanup_tetra, working_tetra, limit_ctx)
+    assert limit_res.status == OperationStatus.RESOURCE_LIMIT
+    assert any(d.code == "BLOCK_TRACE_STALLED" for d in limit_res.diagnostics)
+
+    # Cancellation token respected across Wave 4 services (P4-08)
+    cancel_ctx = make_context(tmp_path / "cancel_run", config=system_config())
+    cancel_ctx.cancellation.cancel()
+    assert (
+        EdgeCleanupService().build_active_view(arrangement_tetra.network, cancel_ctx).status
+        == OperationStatus.CANCELLED
+    )
+    assert (
+        FaceTracer(backend).trace(
+            SurfaceEdgeView(arrangement_tetra.network, {}, {}),
+            working_tetra,
+            cancel_ctx,
+        ).status
+        == OperationStatus.CANCELLED
+    )
+    assert (
+        FaceCleanupService().classify(arrangement_tetra, cancel_ctx).status
+        == OperationStatus.CANCELLED
+    )
+    assert (
+        BlockTracer(backend).trace_shells(cleanup_tetra, working_tetra, cancel_ctx).status
+        == OperationStatus.CANCELLED
+    )
+    assert (
+        ShellGrouper(backend).group((), arrangement_tetra, working_tetra, cancel_ctx).status
+        == OperationStatus.CANCELLED
+    )
+
+
+def test_ut_shl_002_and_003_concave_prism_and_negative_cavity_shell() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    grouper = ShellGrouper(backend)
+
+    # UT-SHL-002 (P4-07): Concave L-shaped prism where vertex mean lies OUTSIDE the shell
+    # Base footprint: L-shape [0,4]x[0,4] minus [1,4]x[1,4], extruded z in [0, 2]
+    l_pts = [
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 4.0),
+        (0.0, 4.0),
+    ]
+    verts: list[Vertex] = []
+    for z in (0.0, 2.0):
+        for x, y in l_pts:
+            verts.append(Vertex(VertexId(len(verts)), np.array([x, y, z]), (), ()))
+    edges: list[DirectedEdge] = []
+    pair_fwd: dict[tuple[int, int], EdgeId] = {}
+    pair_rev: dict[tuple[int, int], EdgeId] = {}
+
+    def _edir(u: int, v: int) -> EdgeId:
+        if u < v:
+            key = (u, v)
+            if key not in pair_fwd:
+                fwd = EdgeId(len(edges))
+                rev = EdgeId(len(edges) + 1)
+                pair_fwd[key] = fwd
+                pair_rev[key] = rev
+                edges.append(DirectedEdge(fwd, VertexId(u), VertexId(v), rev, ()))
+                edges.append(DirectedEdge(rev, VertexId(v), VertexId(u), fwd, ()))
+            return pair_fwd[key]
+        _edir(v, u)
+        return pair_rev[(v, u)]
+
+    # Bottom CCW looking from outside (-z): reversed ring (0,5,4,3,2,1)
+    face_loops: list[tuple[int, ...]] = [
+        (0, 5, 4, 3, 2, 1),
+        (6, 7, 8, 9, 10, 11),
+    ]
+    for i in range(6):
+        ni = (i + 1) % 6
+        face_loops.append((i, ni, 6 + ni, 6 + i))
+
+    l_faces = tuple(
+        FacePatch(
+            FaceId(idx),
+            (),
+            EdgeLoop(tuple(_edir(ring[k], ring[(k + 1) % len(ring)]) for k in range(len(ring)))),
+            (),
+            SourceReference(("l-prism",)),
+        )
+        for idx, ring in enumerate(face_loops)
+    )
+    l_shell = Shell(
+        ShellId(0),
+        tuple(FaceUse(FaceUseId(idx), FaceId(idx), 1) for idx in range(len(l_faces))),
+    )
+    l_arr = FaceArrangement(
+        EdgeNetwork(VertexTable(tuple(verts), "l"), tuple(edges), {}, "l"),
+        l_faces,
+        "l",
+    )
+    l_work = WorkingModel("l", (), "source", ())
+    l_res = grouper.group((l_shell,), l_arr, l_work)
+    assert l_res.status == OperationStatus.SUCCESS
+    assert l_res.value is not None
+    # Area of L = 4*1 + 1*3 = 7; height = 2 -> Volume = 14
+    assert np.isclose(l_res.value.signed_volume_m3_by_shell[ShellId(0)], 14.0)
+    l_pt = l_res.value.interior_point_xyz_by_shell[ShellId(0)]
+    pt_check = backend.point_in_block(
+        l_pt,
+        BlockCandidate(BlockId(0), ShellId(0), ()),
+        CandidateBlockSystem(l_arr, (l_shell,), (BlockCandidate(BlockId(0), ShellId(0), ()),), "l"),
+    )
+    assert pt_check.status == OperationStatus.SUCCESS
+    assert pt_check.value == 1
+
+    # UT-SHL-003 (P4-03 counterexample): Outer box [0,10]^3 (+1000) containing negative-volume cavity [3,7]^3 (-64)
+    ov, oe, of, outer_shell = _closed_box_shell(0.0, 10.0, 0.0, 10.0, 0.0, 10.0, inward=False, shell_id=0)
+    iv, ie, inf, inner_shell = _closed_box_shell(
+        3.0,
+        7.0,
+        3.0,
+        7.0,
+        3.0,
+        7.0,
+        inward=True,
+        shell_id=1,
+        start_vid=len(ov),
+        start_eid=len(oe),
+        start_fid=len(of),
+    )
+    cav_arr = FaceArrangement(
+        EdgeNetwork(VertexTable(tuple(ov + iv), "cav"), tuple(oe + ie), {}, "cav"),
+        tuple(of + inf),
+        "cav",
+    )
+    cav_res = grouper.group(
+        (outer_shell, inner_shell),
+        cav_arr,
+        WorkingModel("cav", (), "source", ()),
+    )
+    assert cav_res.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_MULTIPLE_SHELLS" for d in cav_res.diagnostics)
+
+    # RegionClassifier (P4-11): contiguous BlockId starting from 0 when a negative exterior shell comes first
+    ext_shell = Shell(
+        ShellId(0),
+        tuple(FaceUse(fu.face_use_id, fu.face_id, -1) for fu in outer_shell.face_uses),
+    )
+    pos_shell = Shell(ShellId(1), outer_shell.face_uses)
+    fake_grouping = ShellGroupingResult(
+        shells=(ext_shell, pos_shell),
+        signed_volume_m3_by_shell={ShellId(0): -1000.0, ShellId(1): 1000.0},
+        contained_shell_ids_by_shell={ShellId(0): (), ShellId(1): ()},
+        interior_point_xyz_by_shell={
+            ShellId(0): np.array([5.0, 5.0, 5.0]),
+            ShellId(1): np.array([5.0, 5.0, 5.0]),
+        },
+        model_revision="cav",
+    )
+    single_box_arr = FaceArrangement(
+        EdgeNetwork(VertexTable(tuple(ov), "cav"), tuple(oe), {}, "cav"),
+        tuple(of),
+        "cav",
+    )
+    cls_res = RegionClassifier(backend).classify(
+        fake_grouping,
+        single_box_arr,
+        WorkingModel("cav", (), "source", ()),
+    )
+    assert cls_res.status == OperationStatus.SUCCESS
+    assert cls_res.value is not None
+    assert cls_res.value.blocks[0].block_id == BlockId(0)

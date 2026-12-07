@@ -17,6 +17,10 @@ class OperationResult(Generic[T]):
     diagnostics: tuple[Diagnostic, ...] = ()
     artifact_refs: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if self.status != OperationStatus.SUCCESS and self.value is not None:
+            raise ValueError("Non-SUCCESS OperationResult cannot carry a value")
+
     @property
     def is_success(self) -> bool:
         return self.status == OperationStatus.SUCCESS

@@ -11,6 +11,7 @@ from rockblocks.domain.blocks import (
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import CheckStatus, OperationStatus, Severity
 from rockblocks.domain.results import OperationResult
+from rockblocks.domain.source import SourceModel
 from rockblocks.domain.verification import (
     CheckResult,
     VerificationProfile,
@@ -18,6 +19,7 @@ from rockblocks.domain.verification import (
 )
 from rockblocks.domain.working import WorkingModel
 from rockblocks.geometry.backend.protocol import GeometryBackend
+from rockblocks.observability.reporting import write_verification_summary
 from rockblocks.verification.block_checks import (
     check_block_connectedness,
     check_block_volumes,
@@ -27,6 +29,7 @@ from rockblocks.verification.geometry_checks import (
     check_geometric_incidence,
     check_self_intersections,
 )
+from rockblocks.verification.input_checks import check_source_model
 from rockblocks.verification.system_checks import (
     check_coverage,
     check_duplicate_blocks,
@@ -38,6 +41,58 @@ from rockblocks.verification.topology_checks import (
     check_edge_reversals,
     check_shell_closure,
     check_vertex_neighborhoods,
+)
+
+_PREREQUISITES: dict[str, tuple[str, ...]] = {
+    "topology.shell_closure": ("topology.edge_reversals",),
+    "topology.vertex_neighborhoods": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+    ),
+    "block.volumes": ("topology.edge_reversals", "topology.shell_closure"),
+    "block.connectedness": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+        "topology.vertex_neighborhoods",
+        "geometry.self_intersections",
+    ),
+    "block.shell_orientation": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+        "geometry.self_intersections",
+    ),
+    "system.duplicate_blocks": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+    ),
+    "system.interior_overlaps": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+        "geometry.self_intersections",
+    ),
+    "system.coverage": (
+        "geometry.incidence",
+        "topology.edge_reversals",
+        "topology.shell_closure",
+    ),
+    "system.volume_balance": (
+        "geometry.incidence",
+        "topology.edge_reversals",
+        "topology.shell_closure",
+    ),
+    "system.interface_consistency": (
+        "topology.edge_reversals",
+        "topology.shell_closure",
+    ),
+}
+
+_REVISION_CHECKING_IDS = frozenset(
+    {
+        "geometry.incidence",
+        "system.coverage",
+        "system.volume_balance",
+        "system.interface_consistency",
+    }
 )
 
 
@@ -52,20 +107,38 @@ class VerificationService:
         working: WorkingModel,
         profile: VerificationProfile,
         context: RunContext,
+        *,
+        source_model: SourceModel | None = None,
+        input_check_result: CheckResult | None = None,
     ) -> VerificationReport:
-        diagnostics: list[Diagnostic] = []
         checks: list[CheckResult] = []
-        if system.model_revision != working.model_revision:
-            diagnostics.append(
-                Diagnostic(
-                    code="REVISION_MISMATCH",
-                    severity=Severity.ERROR,
-                    stage="verification.service",
-                    message="Candidate and working revisions differ",
-                )
+        executed_results: dict[str, CheckResult] = {}
+        revision_mismatch = system.model_revision != working.model_revision
+        has_revision_check_in_profile = any(
+            cid in _REVISION_CHECKING_IDS for cid in profile.required_check_ids
+        )
+
+        def _input_check() -> CheckResult:
+            if input_check_result is not None:
+                return input_check_result
+            if source_model is not None:
+                return check_source_model(source_model, context)
+            return CheckResult(
+                check_id="input.source_model",
+                status=CheckStatus.NOT_RUN,
+                method="source model input lookup",
+                diagnostics=(
+                    Diagnostic(
+                        code="INCOMPLETE_VERIFICATION",
+                        severity=Severity.ERROR,
+                        stage="verification.service",
+                        message="input.source_model requested without source_model or precomputed CheckResult",
+                    ),
+                ),
             )
 
         callbacks = {
+            "input.source_model": _input_check,
             "geometry.incidence": lambda: check_geometric_incidence(
                 system, working, context, backend=self.backend
             ),
@@ -105,47 +178,74 @@ class VerificationService:
             ),
         }
 
-        known_check_ids = set(callbacks) | {"input.source_model"}
-        for check_id in profile.required_check_ids:
+        for index, check_id in enumerate(profile.required_check_ids):
             callback = callbacks.get(check_id)
             if callback is None:
-                status = (
-                    CheckStatus.NOT_RUN
-                    if check_id in known_check_ids
-                    else CheckStatus.INDETERMINATE
-                )
-                message = (
-                    "This check is registered but requires a separate source-model input"
-                    if check_id == "input.source_model"
-                    else "Verification profile references an unknown check ID"
-                )
-                checks.append(
-                    CheckResult(
-                        check_id=check_id,
-                        status=status,
-                        method="verification profile lookup",
-                        diagnostics=(
-                            Diagnostic(
-                                code="INCOMPLETE_VERIFICATION",
-                                severity=Severity.ERROR,
-                                stage="verification.service",
-                                message=message,
-                            ),
+                res = CheckResult(
+                    check_id=check_id,
+                    status=CheckStatus.FAIL,
+                    method="verification profile lookup",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_CONFIGURATION",
+                            severity=Severity.ERROR,
+                            stage="verification.service",
+                            message=f"Verification profile references unknown check ID: {check_id}",
                         ),
-                    )
+                    ),
                 )
+                checks.append(res)
+                executed_results[check_id] = res
                 continue
-            checks.append(callback())
 
-        if diagnostics:
-            checks.append(
-                CheckResult(
-                    check_id="system.revision_consistency",
+            if revision_mismatch and not has_revision_check_in_profile and index == 0:
+                res = CheckResult(
+                    check_id=check_id,
                     status=CheckStatus.FAIL,
                     method="candidate and working revision comparison",
-                    diagnostics=tuple(diagnostics),
+                    diagnostics=(
+                        Diagnostic(
+                            code="REVISION_MISMATCH",
+                            severity=Severity.ERROR,
+                            stage="verification.service",
+                            message="Candidate and working revisions differ",
+                        ),
+                    ),
                 )
-            )
+                checks.append(res)
+                executed_results[check_id] = res
+                continue
+
+            failed_prereqs = [
+                prereq_id
+                for prereq_id in _PREREQUISITES.get(check_id, ())
+                if prereq_id in executed_results
+                and executed_results[prereq_id].status != CheckStatus.PASS
+            ]
+            if failed_prereqs:
+                res = CheckResult(
+                    check_id=check_id,
+                    status=CheckStatus.NOT_RUN,
+                    method="prerequisite gating",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INCOMPLETE_VERIFICATION",
+                            severity=Severity.WARNING,
+                            stage="verification.service",
+                            message=(
+                                f"Skipped because prerequisite check(s) did not pass: "
+                                f"{', '.join(failed_prereqs)}"
+                            ),
+                        ),
+                    ),
+                )
+                checks.append(res)
+                executed_results[check_id] = res
+                continue
+
+            res = callback()
+            checks.append(res)
+            executed_results[check_id] = res
 
         return VerificationReport(
             profile_id=profile.profile_id,
@@ -160,6 +260,18 @@ class VerificationService:
         report: VerificationReport,
         context: RunContext,
     ) -> OperationResult[ValidatedBlockSystem]:
+        if context.cancellation.is_cancelled:
+            return OperationResult.stop(
+                OperationStatus.CANCELLED,
+                diagnostics=(
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="verification.service",
+                        message="Verification approval cancelled",
+                    ),
+                ),
+            )
         if report.model_revision != system.model_revision:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -188,10 +300,22 @@ class VerificationService:
         required_ids = tuple(
             context.config.verification_profile.required_check_ids
         )
-        checks_by_id = {
-            check.check_id: check
-            for check in report.checks
-        }
+        checks_by_id: dict[str, CheckResult] = {}
+        for check in report.checks:
+            if check.check_id in checks_by_id:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INCOMPLETE_VERIFICATION",
+                            severity=Severity.ERROR,
+                            stage="verification.service",
+                            message=f"Verification report contains duplicate check ID: {check.check_id}",
+                        ),
+                    ),
+                )
+            checks_by_id[check.check_id] = check
+
         if set(required_ids) != set(checks_by_id):
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -225,22 +349,59 @@ class VerificationService:
                 ),
             )
 
-        payload = {
-            "profile_id": report.profile_id,
-            "model_revision": report.model_revision,
-            "checks": [
-                {
-                    "check_id": check.check_id,
-                    "status": check.status.value,
-                    "method": check.method,
-                }
-                for check in report.checks
-            ],
-        }
-        report_ref = context.artifact_store.write_json(
-            "verification_report.json",
-            payload,
-        )
+        face_ids = {face.face_id for face in system.arrangement.faces}
+        block_ids = {block.block_id for block in system.blocks}
+        seen_iface_faces = set()
+        for iface in interfaces:
+            if iface.face_id in seen_iface_faces or iface.face_id not in face_ids:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.service",
+                            message="Approved interfaces contain unknown or duplicate face IDs",
+                        ),
+                    ),
+                )
+            seen_iface_faces.add(iface.face_id)
+            for side in (iface.side_a, iface.side_b):
+                if side.block_id is not None and side.block_id not in block_ids:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INTERFACE_INCONSISTENCY",
+                                severity=Severity.ERROR,
+                                stage="verification.service",
+                                message="Approved interface references an unknown block ID",
+                            ),
+                        ),
+                    )
+        if "system.interface_consistency" in checks_by_id:
+            shells_by_id = {shell.shell_id: shell for shell in system.shells}
+            used_face_ids = {
+                face_use.face_id
+                for block in system.blocks
+                for shell in (shells_by_id.get(block.outer_shell_id),)
+                if shell is not None
+                for face_use in shell.face_uses
+            }
+            if seen_iface_faces != used_face_ids:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.service",
+                            message="Approved interfaces do not match candidate block shell faces",
+                        ),
+                    ),
+                )
+
+        report_ref = write_verification_summary(report, context)
         return OperationResult.ok(
             ValidatedBlockSystem(
                 candidate_system=system,

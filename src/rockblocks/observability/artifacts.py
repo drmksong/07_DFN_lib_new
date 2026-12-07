@@ -1,9 +1,10 @@
 """Artifact storage."""
 
+from enum import Enum
 import json
 import os
-from enum import Enum
 from pathlib import Path
+import tempfile
 from typing import Mapping, Protocol
 
 import numpy as np
@@ -38,6 +39,8 @@ class FileArtifactStore:
         self.root_directory.mkdir(parents=True, exist_ok=False)
 
     def _resolve(self, relative_path: str) -> Path:
+        if not relative_path or not relative_path.strip():
+            raise ValueError("Artifact path must be a non-empty relative path")
         candidate = Path(relative_path)
         if candidate.is_absolute() or ".." in candidate.parts:
             raise ValueError("Artifact path must stay inside the run root")
@@ -46,36 +49,72 @@ class FileArtifactStore:
             resolved.relative_to(self.root_directory)
         except ValueError as exc:
             raise ValueError("Artifact path escapes the run root") from exc
+        if resolved == self.root_directory:
+            raise ValueError("Artifact path must target a file inside the run root")
         resolved.parent.mkdir(parents=True, exist_ok=True)
         return resolved
 
-    @staticmethod
-    def _json_value(value):
+    def _json_value(self, value: object) -> object:
         if isinstance(value, Enum):
             return value.value
         if isinstance(value, Path):
-            return value.as_posix()
+            if value.is_absolute():
+                resolved = value.resolve()
+            else:
+                if ".." in value.parts:
+                    raise ValueError("Artifact Path reference must not contain '..'")
+                resolved = (self.root_directory / value).resolve()
+            try:
+                return resolved.relative_to(self.root_directory).as_posix()
+            except ValueError as exc:
+                raise ValueError(
+                    "Artifact Path reference must stay inside the run root"
+                ) from exc
         if isinstance(value, np.ndarray):
             raise TypeError("NumPy arrays require write_arrays() and array_ref")
+        if isinstance(value, np.bool_):
+            return bool(value)
+        if isinstance(value, np.integer):
+            return int(value)
+        if isinstance(value, np.floating):
+            scalar = float(value)
+            if not np.isfinite(scalar):
+                raise ValueError("NaN and infinity are not valid JSON artifacts")
+            return scalar
+        if isinstance(value, float):
+            if not np.isfinite(value):
+                raise ValueError("NaN and infinity are not valid JSON artifacts")
+            return value
         if isinstance(value, Mapping):
             return {
-                str(key): FileArtifactStore._json_value(item)
+                str(key): self._json_value(item)
                 for key, item in value.items()
             }
         if isinstance(value, (tuple, list)):
-            return [FileArtifactStore._json_value(item) for item in value]
-        if isinstance(value, float) and not np.isfinite(value):
-            raise ValueError("NaN and infinity are not valid JSON artifacts")
+            return [self._json_value(item) for item in value]
         return value
 
     @staticmethod
     def _atomic_write(destination: Path, data: bytes) -> None:
-        temporary = destination.with_name(f".{destination.name}.tmp")
-        with temporary.open("wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        with tempfile.NamedTemporaryFile(
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(temporary, destination)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
 
     def write_json(
         self,
@@ -83,12 +122,19 @@ class FileArtifactStore:
         payload: Mapping[str, object],
     ) -> str:
         destination = self._resolve(relative_path)
+        if (
+            "artifact_schema_version" in payload
+            and payload["artifact_schema_version"] != "p0.v1"
+        ):
+            raise ValueError("artifact_schema_version cannot be overridden")
+        encoded: dict[str, object] = {
+            str(key): self._json_value(value)
+            for key, value in payload.items()
+            if str(key) != "artifact_schema_version"
+        }
         encoded = {
             "artifact_schema_version": "p0.v1",
-            **{
-                str(key): self._json_value(value)
-                for key, value in payload.items()
-            },
+            **encoded,
         }
         data = json.dumps(
             encoded,
@@ -115,12 +161,25 @@ class FileArtifactStore:
             if candidate.dtype.hasobject:
                 raise TypeError("Object arrays and pickle storage are forbidden")
             validated[str(key)] = candidate
-        temporary = destination.with_name(f".{destination.name}.tmp")
-        with temporary.open("wb") as stream:
-            np.savez(stream, **validated)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        with tempfile.NamedTemporaryFile(
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                np.savez(stream, **validated)
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(temporary, destination)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
         return destination.relative_to(self.root_directory).as_posix()
 
     def write_text(

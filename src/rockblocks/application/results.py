@@ -19,5 +19,16 @@ class ReconstructionRunResult:
     run_manifest_ref: str
 
     def __post_init__(self) -> None:
-        if self.status == OperationStatus.SUCCESS and self.validated_system is None:
-            raise ValueError("SUCCESS reconstruction result must include a validated system")
+        if self.status == OperationStatus.SUCCESS:
+            if self.validated_system is None:
+                raise ValueError(
+                    "SUCCESS reconstruction result must include a validated system"
+                )
+            if not self.verification_report_ref:
+                raise ValueError(
+                    "SUCCESS reconstruction result must include a verification_report_ref"
+                )
+        elif self.validated_system is not None:
+            raise ValueError(
+                "Non-SUCCESS reconstruction result cannot include a validated system"
+            )

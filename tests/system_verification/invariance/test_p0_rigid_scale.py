@@ -45,6 +45,8 @@ def _assert_approved_report(result, output: Path) -> None:
     assert all(check["status"] == "pass" for check in payload["checks"])
 
 
+@pytest.mark.system_verification
+@pytest.mark.p0
 def test_sv_r01_translation_preserves_partition(tmp_path: Path) -> None:
     source = transform_model(
         reference_case("T02"),
@@ -64,6 +66,7 @@ def test_sv_r01_translation_preserves_partition(tmp_path: Path) -> None:
     _assert_approved_report(result, output)
 
 
+@pytest.mark.system_verification
 @pytest.mark.extension
 def test_sv_r02_large_translation_is_uncertain(tmp_path: Path) -> None:
     source = transform_model(
@@ -87,6 +90,8 @@ def test_sv_r02_large_translation_is_uncertain(tmp_path: Path) -> None:
     assert (output / "manifest.json").is_file()
 
 
+@pytest.mark.system_verification
+@pytest.mark.p0
 def test_sv_r03_rotation_preserves_partition(tmp_path: Path) -> None:
     rotation = _rotation_x(np.deg2rad(20.0)) @ _rotation_z(
         np.deg2rad(30.0)
@@ -109,6 +114,8 @@ def test_sv_r03_rotation_preserves_partition(tmp_path: Path) -> None:
     _assert_approved_report(result, output)
 
 
+@pytest.mark.system_verification
+@pytest.mark.p0
 def test_ut_geo_012_rotation_and_p0_coordinate_bound(tmp_path: Path) -> None:
     rotation = _rotation_x(np.deg2rad(20.0)) @ _rotation_z(
         np.deg2rad(30.0)
@@ -133,6 +140,8 @@ def test_ut_geo_012_rotation_and_p0_coordinate_bound(tmp_path: Path) -> None:
     _assert_approved_report(result, output)
 
 
+@pytest.mark.system_verification
+@pytest.mark.p0
 @pytest.mark.parametrize("scale", (1.0e-3, 1.0, 1.0e3))
 def test_sv_r04_scaled_tolerance_preserves_partition(
     tmp_path: Path,

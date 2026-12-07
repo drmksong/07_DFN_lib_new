@@ -1,6 +1,7 @@
 """Source attribution and change history types."""
 
 from dataclasses import dataclass
+import math
 
 from rockblocks.domain.ids import SourceId
 
@@ -22,3 +23,7 @@ class ChangeRecord:
     after_artifact_ref: str | None
     max_displacement_m: float
     description: str
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.max_displacement_m) or self.max_displacement_m < 0.0:
+            raise ValueError("ChangeRecord max_displacement_m must be finite and non-negative")

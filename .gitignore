@@ -8,6 +8,7 @@
 *.zip
 
 # 3. 특정 폴더 전체 제외하기 (끝에 '/'를 붙임)
+src/rockblocks bkup/
 node_modules/
 build-cpp/
 build/

@@ -1,5 +1,6 @@
 """Intersection trace network builder."""
 
+from rockblocks.application.context import RunContext
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
 from rockblocks.domain.intersections import (
@@ -22,6 +23,7 @@ class TraceNetworkBuilder:
         intersections: SurfaceIntersectionSet,
         *,
         model_revision: str | None = None,
+        context: RunContext | None = None,
     ) -> OperationResult[TraceNetwork]:
         revision = model_revision or working.model_revision
         if intersections.model_revision != revision:
@@ -37,14 +39,50 @@ class TraceNetworkBuilder:
                 ),
             )
 
+        seen_trace_ids: set[int] = set()
+        for trace in intersections.traces:
+            trace_int = int(trace.trace_id)
+            if trace_int in seen_trace_ids:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="intersections.trace_network",
+                            message=f"Duplicate trace_id detected: {trace_int}",
+                        ),
+                    ),
+                )
+            seen_trace_ids.add(trace_int)
+
         events: list[IntersectionEvent] = []
         for point_contact in intersections.point_contacts:
             events.append(
                 IntersectionEvent(
                     xyz=point_contact.xyz,
-                    incident_surface_ids=point_contact.surface_ids,
+                    incident_surface_ids=tuple(dict.fromkeys(point_contact.surface_ids)),
                     incident_trace_ids=(),
                     geometry_ref=point_contact.geometry_ref,
+                )
+            )
+
+        for trace in intersections.traces:
+            unique_surfaces = tuple(dict.fromkeys(trace.surface_ids))
+            events.append(
+                IntersectionEvent(
+                    xyz=trace.start_xyz,
+                    incident_surface_ids=unique_surfaces,
+                    incident_trace_ids=(trace.trace_id,),
+                    geometry_ref=trace.geometry_ref,
+                )
+            )
+            events.append(
+                IntersectionEvent(
+                    xyz=trace.end_xyz,
+                    incident_surface_ids=unique_surfaces,
+                    incident_trace_ids=(trace.trace_id,),
+                    geometry_ref=trace.geometry_ref,
                 )
             )
 
@@ -74,6 +112,18 @@ class TraceNetworkBuilder:
                 )
             for first_index, first in enumerate(traces):
                 for second in traces[first_index + 1 :]:
+                    if context is not None and context.cancellation.is_cancelled:
+                        return OperationResult.stop(
+                            OperationStatus.CANCELLED,
+                            diagnostics=(
+                                Diagnostic(
+                                    code="CANCELLED",
+                                    severity=Severity.WARNING,
+                                    stage="intersections.trace_network",
+                                    message="Trace network construction cancelled",
+                                ),
+                            ),
+                        )
                     pair = tuple(sorted((int(first.trace_id), int(second.trace_id))))
                     if pair in processed_pairs:
                         continue

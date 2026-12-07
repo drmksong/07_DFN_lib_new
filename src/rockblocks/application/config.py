@@ -1,6 +1,7 @@
 """Application configuration."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+import math
 
 import numpy as np
 
@@ -63,7 +64,7 @@ class RunConfig:
 def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
 
-    if not config.geometry_backend:
+    if not config.geometry_backend.strip():
         diagnostics.append(
             Diagnostic(
                 code="INVALID_CONFIGURATION",
@@ -72,6 +73,36 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
                 message="geometry_backend must not be empty",
             )
         )
+    elif config.geometry_backend not in {"python", "native"}:
+        diagnostics.append(
+            Diagnostic(
+                code="INVALID_CONFIGURATION",
+                severity=Severity.ERROR,
+                stage="application.config",
+                message=f"Unsupported geometry_backend: {config.geometry_backend}",
+            )
+        )
+
+    tolerance_fields = (
+        ("position_residual_m", config.tolerances.position_residual_m),
+        ("angle_rad", config.tolerances.angle_rad),
+        ("degenerate_area_m2", config.tolerances.degenerate_area_m2),
+        ("degenerate_volume_m3", config.tolerances.degenerate_volume_m3),
+        ("snap_limit_m", config.tolerances.snap_limit_m),
+        ("volume_comparison_abs_m3", config.tolerances.volume_comparison_abs_m3),
+        ("volume_comparison_rel", config.tolerances.volume_comparison_rel),
+    )
+    for field_name, field_value in tolerance_fields:
+        if not np.isfinite(field_value) or field_value < 0.0:
+            diagnostics.append(
+                Diagnostic(
+                    code="INVALID_CONFIGURATION",
+                    severity=Severity.ERROR,
+                    stage="application.config",
+                    message=f"ToleranceConfig.{field_name} must be finite and non-negative",
+                )
+            )
+
     if config.maximum_trace_steps <= 0:
         diagnostics.append(
             Diagnostic(
@@ -79,6 +110,36 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
                 severity=Severity.ERROR,
                 stage="application.config",
                 message="maximum_trace_steps must be positive",
+            )
+        )
+    if config.repair_policy.maximum_attempts < 0:
+        diagnostics.append(
+            Diagnostic(
+                code="INVALID_CONFIGURATION",
+                severity=Severity.ERROR,
+                stage="application.config",
+                message="repair_policy.maximum_attempts must be non-negative",
+            )
+        )
+    if (
+        not math.isfinite(config.repair_policy.maximum_displacement_m)
+        or config.repair_policy.maximum_displacement_m < 0.0
+    ):
+        diagnostics.append(
+            Diagnostic(
+                code="INVALID_CONFIGURATION",
+                severity=Severity.ERROR,
+                stage="application.config",
+                message="repair_policy.maximum_displacement_m must be finite and non-negative",
+            )
+        )
+    if config.verification_profile.maximum_reference_cells < 0:
+        diagnostics.append(
+            Diagnostic(
+                code="INVALID_CONFIGURATION",
+                severity=Severity.ERROR,
+                stage="application.config",
+                message="verification_profile.maximum_reference_cells must be non-negative",
             )
         )
     if (
@@ -102,15 +163,6 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
                 message="coplanar consolidation is outside P0",
             )
         )
-    if config.repair_policy.enabled:
-        diagnostics.append(
-            Diagnostic(
-                code="INVALID_CONFIGURATION",
-                severity=Severity.ERROR,
-                stage="application.config",
-                message="repair is disabled in P0",
-            )
-        )
     if not config.verification_profile.profile_id:
         diagnostics.append(
             Diagnostic(
@@ -132,4 +184,28 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
             )
         )
 
+    return tuple(diagnostics)
+
+
+def validate_capabilities(
+    requested: Capabilities,
+    supported: Capabilities,
+    *,
+    stage: str = "pipeline.capabilities",
+) -> tuple[Diagnostic, ...]:
+    """Compare requested capabilities against active backend capabilities (Stage B)."""
+    diagnostics: list[Diagnostic] = []
+    for cap_field in fields(Capabilities):
+        name = cap_field.name
+        if bool(getattr(requested, name)) and not bool(getattr(supported, name)):
+            diagnostics.append(
+                Diagnostic(
+                    code="UNSUPPORTED_GEOMETRY",
+                    severity=Severity.WARNING,
+                    stage=stage,
+                    message=(
+                        f"Requested capability '{name}' is not supported by the active geometry backend"
+                    ),
+                )
+            )
     return tuple(diagnostics)

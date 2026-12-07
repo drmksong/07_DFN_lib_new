@@ -2,16 +2,19 @@
 
 from collections.abc import Sequence
 from itertools import combinations
+import math
 
 import numpy as np
 
 from rockblocks.application.context import RunContext
-from rockblocks.domain.blocks import CandidateBlockSystem, SharedInterface
+from rockblocks.domain.blocks import CandidateBlockSystem, SharedInterface, Shell
 from rockblocks.domain.diagnostics import Diagnostic
-from rockblocks.domain.enums import CheckStatus, Severity
+from rockblocks.domain.enums import BoundaryRole, CheckStatus, OperationStatus, Severity
+from rockblocks.domain.geometry import PolygonRegion
+from rockblocks.domain.topology import FacePatch
 from rockblocks.domain.verification import CheckResult
-from rockblocks.domain.working import WorkingModel
-from rockblocks.domain.enums import BoundaryRole
+from rockblocks.domain.working import CuttingSurface, WorkingModel
+from rockblocks.geometry._triangulation import _triangulate_polygon_3d, triangulate_polygon_2d
 from rockblocks.geometry.backend.protocol import GeometryBackend
 
 
@@ -29,10 +32,112 @@ def _result(
     )
 
 
-def _block_shell_bounds(
+def _quantize_point(point: np.ndarray, grid: float) -> tuple[int, int, int] | tuple[float, float, float]:
+    raw = tuple(0.0 if float(c) == 0.0 else float(c) for c in point)
+    if grid > 0.0 and 1.0 / grid <= float(2**52) and all(
+        abs(c) / grid <= float(2**52) for c in raw
+    ):
+        return (
+            int(math.floor(raw[0] / grid + 0.5)),
+            int(math.floor(raw[1] / grid + 0.5)),
+            int(math.floor(raw[2] / grid + 0.5)),
+        )
+    return raw
+
+
+def _plane_basis(normal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    unit_n = normal / float(np.linalg.norm(normal))
+    axes = (
+        np.array([1.0, 0.0, 0.0]),
+        np.array([0.0, 1.0, 0.0]),
+        np.array([0.0, 0.0, 1.0]),
+    )
+    best_axis = max(axes, key=lambda ax: float(np.linalg.norm(np.cross(ax, unit_n))))
+    u = best_axis - float(np.dot(best_axis, unit_n)) * unit_n
+    u /= float(np.linalg.norm(u))
+    v = np.cross(unit_n, u)
+    return u, v
+
+
+def _clip_convex_2d(
+    subject: list[np.ndarray],
+    clip: list[np.ndarray],
+) -> list[np.ndarray]:
+    output = list(subject)
+    count = len(clip)
+    for idx in range(count):
+        if not output:
+            return []
+        a = clip[idx]
+        b = clip[(idx + 1) % count]
+        edge = b - a
+
+        def _inside(pt: np.ndarray) -> float:
+            return float(edge[0] * (pt[1] - a[1]) - edge[1] * (pt[0] - a[0]))
+
+        def _intersect(p: np.ndarray, q: np.ndarray) -> np.ndarray:
+            dp = q - p
+            denom = float(edge[0] * dp[1] - edge[1] * dp[0])
+            if abs(denom) <= 1e-30:
+                return q
+            t = float(edge[0] * (a[1] - p[1]) - edge[1] * (a[0] - p[0])) / denom
+            return p + t * dp
+
+        next_output: list[np.ndarray] = []
+        s = output[-1]
+        s_val = _inside(s)
+        for e in output:
+            e_val = _inside(e)
+            if e_val >= 0.0:
+                if s_val < 0.0:
+                    next_output.append(_intersect(s, e))
+                next_output.append(e)
+            elif s_val >= 0.0:
+                next_output.append(_intersect(s, e))
+            s = e
+            s_val = e_val
+        output = next_output
+    return output
+
+
+def _area_2d(pts: Sequence[np.ndarray]) -> float:
+    if len(pts) < 3:
+        return 0.0
+    total = 0.0
+    count = len(pts)
+    for i in range(count):
+        p = pts[i]
+        q = pts[(i + 1) % count]
+        total += float(p[0] * q[1] - q[0] * p[1])
+    return 0.5 * total
+
+
+def _deduplicate_planes(
+    planes: Sequence[tuple[np.ndarray, np.ndarray]],
+    pos_tol: float,
+    angle_tol: float,
+) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+    cos_thresh = math.cos(max(angle_tol, 1e-7))
+    unique: list[tuple[np.ndarray, np.ndarray]] = []
+    for raw_n, origin in planes:
+        n_norm = float(np.linalg.norm(raw_n))
+        if n_norm == 0.0:
+            continue
+        unit_n = raw_n / n_norm
+        if any(
+            float(np.dot(unit_n, ex_n)) >= cos_thresh
+            and abs(float(np.dot(unit_n, origin - ex_o))) <= 10.0 * pos_tol
+            for ex_n, ex_o in unique
+        ):
+            continue
+        unique.append((unit_n, origin))
+    return tuple(unique)
+
+
+def _block_shell_vertices(
     system: CandidateBlockSystem,
     block,
-) -> tuple[np.ndarray, np.ndarray] | None:
+) -> tuple[list[np.ndarray] | None, CheckResult | None]:
     vertices = {
         vertex.vertex_id: vertex.xyz
         for vertex in system.arrangement.network.vertices.vertices
@@ -50,21 +155,163 @@ def _block_shell_bounds(
         None,
     )
     if shell is None:
-        return None
-    points = []
+        return None, _result(
+            "system.block_reference",
+            CheckStatus.FAIL,
+            "block shell reference",
+            (
+                Diagnostic(
+                    code="INVALID_EDGE_INCIDENCE",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Block references an unknown outer shell",
+                ),
+            ),
+        )
+    points: list[np.ndarray] = []
     for face_use in shell.face_uses:
         face = faces.get(face_use.face_id)
         if face is None:
-            continue
+            return None, _result(
+                "system.block_reference",
+                CheckStatus.FAIL,
+                "shell face reference",
+                (
+                    Diagnostic(
+                        code="INVALID_EDGE_INCIDENCE",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Shell references an unknown face",
+                    ),
+                ),
+            )
         for edge_id in face.outer_loop.edge_ids:
             edge = edges.get(edge_id)
-            if edge is not None:
-                points.append(vertices[edge.start_vertex_id])
-                points.append(vertices[edge.end_vertex_id])
+            if edge is None:
+                return None, _result(
+                    "system.block_reference",
+                    CheckStatus.FAIL,
+                    "face edge reference",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Face references an unknown edge",
+                        ),
+                    ),
+                )
+            start_pt = vertices.get(edge.start_vertex_id)
+            end_pt = vertices.get(edge.end_vertex_id)
+            if start_pt is None or end_pt is None:
+                return None, _result(
+                    "system.block_reference",
+                    CheckStatus.FAIL,
+                    "edge vertex reference",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Edge references an unknown vertex",
+                        ),
+                    ),
+                )
+            points.append(start_pt)
+            points.append(end_pt)
     if not points:
-        return None
+        return None, _result(
+            "system.block_reference",
+            CheckStatus.FAIL,
+            "block vertex presence",
+            (
+                Diagnostic(
+                    code="INVALID_EDGE_INCIDENCE",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Block shell contains no vertices",
+                ),
+            ),
+        )
+    return points, None
+
+
+def _block_shell_bounds(
+    system: CandidateBlockSystem,
+    block,
+) -> tuple[tuple[np.ndarray, np.ndarray] | None, CheckResult | None]:
+    points, failure = _block_shell_vertices(system, block)
+    if failure is not None or points is None:
+        return None, failure
     array = np.vstack(points)
-    return np.min(array, axis=0), np.max(array, axis=0)
+    return (np.min(array, axis=0), np.max(array, axis=0)), None
+
+
+def _block_outward_planes(
+    system: CandidateBlockSystem,
+    block,
+    pos_tol: float,
+    angle_tol: float,
+) -> tuple[tuple[tuple[np.ndarray, np.ndarray], ...] | None, bool]:
+    vertices = {
+        vertex.vertex_id: vertex.xyz
+        for vertex in system.arrangement.network.vertices.vertices
+    }
+    edges = {
+        edge.edge_id: edge
+        for edge in system.arrangement.network.edges
+    }
+    faces = {
+        face.face_id: face
+        for face in system.arrangement.faces
+    }
+    shell = next(
+        (shell for shell in system.shells if shell.shell_id == block.outer_shell_id),
+        None,
+    )
+    if shell is None:
+        return None, False
+
+    raw_planes: list[tuple[np.ndarray, np.ndarray]] = []
+    all_pts: list[np.ndarray] = []
+    for face_use in shell.face_uses:
+        face = faces.get(face_use.face_id)
+        if face is None:
+            return None, False
+        ordered = face.outer_loop.edge_ids
+        if face_use.orientation == -1:
+            ordered = tuple(reversed(ordered))
+        pts: list[np.ndarray] = []
+        for eid in ordered:
+            edge = edges.get(eid)
+            if edge is None:
+                return None, False
+            vid = edge.start_vertex_id if face_use.orientation == 1 else edge.end_vertex_id
+            pt = vertices.get(vid)
+            if pt is None:
+                return None, False
+            pts.append(pt)
+            all_pts.append(pt)
+        if len(pts) < 3:
+            return None, False
+        anchor = pts[0]
+        normal = np.zeros(3, dtype=np.float64)
+        for i in range(len(pts)):
+            normal += np.cross(pts[i] - anchor, pts[(i + 1) % len(pts)] - anchor)
+        norm_len = float(np.linalg.norm(normal))
+        if norm_len == 0.0:
+            return None, False
+        raw_planes.append((normal / norm_len, anchor))
+
+    planes = _deduplicate_planes(raw_planes, pos_tol, angle_tol)
+    if len(planes) < 4:
+        return None, False
+    is_convex = all(
+        float(np.dot(n, pt - o)) <= 10.0 * pos_tol
+        for n, o in planes
+        for pt in all_pts
+    )
+    return planes, is_convex
 
 
 def _cell_vertices(
@@ -74,33 +321,32 @@ def _cell_vertices(
     if len(planes) < 4:
         return ()
     candidate_vertices: list[np.ndarray] = []
+    dedup_tol = max(tolerance_m, 1e-12)
     for first, second, third in combinations(planes, 3):
-        matrix = np.vstack(
-            (
-                first[0],
-                second[0],
-                third[0],
-            )
-        )
-        if abs(float(np.linalg.det(matrix))) <= 1e-12:
+        matrix = np.vstack((first[0], second[0], third[0]))
+        _, singular_values, _ = np.linalg.svd(matrix, full_matrices=False)
+        if singular_values[0] == 0.0 or singular_values[2] <= 1e-10 * singular_values[0]:
             continue
+        ref = np.mean(np.vstack((first[1], second[1], third[1])), axis=0)
         rhs = np.array(
             [
-                float(np.dot(first[0], first[1])),
-                float(np.dot(second[0], second[1])),
-                float(np.dot(third[0], third[1])),
-            ]
+                float(np.dot(first[0], first[1] - ref)),
+                float(np.dot(second[0], second[1] - ref)),
+                float(np.dot(third[0], third[1] - ref)),
+            ],
+            dtype=float,
         )
         try:
-            point = np.linalg.solve(matrix, rhs)
+            dx = np.linalg.solve(matrix, rhs)
         except np.linalg.LinAlgError:
             continue
+        point = ref + dx
         if all(
             float(np.dot(normal, point - origin)) <= 10.0 * tolerance_m
             for normal, origin in planes
         ):
             if not any(
-                float(np.linalg.norm(point - existing)) <= tolerance_m
+                float(np.linalg.norm(point - existing)) <= dedup_tol
                 for existing in candidate_vertices
             ):
                 candidate_vertices.append(point)
@@ -111,38 +357,23 @@ def _cell_volume(
     vertices: tuple[np.ndarray, ...],
     planes: tuple[tuple[np.ndarray, np.ndarray], ...],
     tolerance_m: float,
+    angle_tol: float = 1e-10,
 ) -> float:
     if len(vertices) < 4:
         return 0.0
+    unique_planes = _deduplicate_planes(planes, tolerance_m, angle_tol)
     interior = np.mean(np.vstack(vertices), axis=0)
     volume = 0.0
-    for normal, origin in planes:
-        normal_length = float(np.linalg.norm(normal))
-        if normal_length == 0.0:
-            continue
+    for normal, origin in unique_planes:
         on_plane = [
             point
             for point in vertices
-            if abs(float(np.dot(normal / normal_length, point - origin)))
-            <= 10.0 * tolerance_m
+            if abs(float(np.dot(normal, point - origin))) <= 10.0 * tolerance_m
         ]
         if len(on_plane) < 3:
             continue
-        normal_unit = normal / normal_length
         face_center = np.mean(np.vstack(on_plane), axis=0)
-        reference = max(
-            (
-                np.array([1.0, 0.0, 0.0]),
-                np.array([0.0, 1.0, 0.0]),
-                np.array([0.0, 0.0, 1.0]),
-            ),
-            key=lambda axis: float(
-                np.linalg.norm(np.cross(axis, normal_unit))
-            ),
-        )
-        axis_x = np.cross(reference, normal_unit)
-        axis_x /= np.linalg.norm(axis_x)
-        axis_y = np.cross(normal_unit, axis_x)
+        axis_x, axis_y = _plane_basis(normal)
         sorted_points = sorted(
             on_plane,
             key=lambda point: np.arctan2(
@@ -168,95 +399,117 @@ def _cell_volume(
     return volume
 
 
-def _build_reference_cells(
+def _surface_polygon_centroid(surface: CuttingSurface) -> np.ndarray | None:
+    if not isinstance(surface.region, PolygonRegion):
+        return None
+    pts = (
+        surface.region.outer_loop_uv @ surface.region.frame.basis_xyz[:, :2].T
+        + surface.region.frame.origin_xyz
+    )
+    if pts.shape[0] < 3:
+        return None
+    return np.mean(pts, axis=0)
+
+
+def _extract_boundary_and_cut_planes(
     working: WorkingModel,
     context: RunContext,
 ) -> tuple[
-    tuple[tuple[np.ndarray, np.ndarray, float], ...],
+    tuple[tuple[np.ndarray, np.ndarray], ...],
+    tuple[tuple[np.ndarray, np.ndarray], ...],
+    tuple[CuttingSurface, ...],
     CheckResult | None,
 ]:
     tolerance_m = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
     boundary_surfaces = tuple(
         surface
         for surface in working.surfaces
         if BoundaryRole.ORIGINAL_EXTERIOR in surface.boundary_roles
-        and hasattr(surface.region, "frame")
+        and isinstance(surface.region, PolygonRegion)
     )
-    boundary_support_points = tuple(
-        np.asarray(surface.region.frame.origin_xyz)
+    boundary_centroids = [
+        _surface_polygon_centroid(surface)
         for surface in boundary_surfaces
-    )
+    ]
+    if any(c is None for c in boundary_centroids):
+        return (), (), (), _result(
+            "system.reference_cells",
+            CheckStatus.INDETERMINATE,
+            "P0 convex exterior polygon centroid construction",
+            (
+                Diagnostic(
+                    code="UNSUPPORTED_GEOMETRY",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Exterior boundary faces must be valid PolygonRegions",
+                ),
+            ),
+        )
+
     boundary_planes: list[tuple[np.ndarray, np.ndarray]] = []
     cut_planes: list[tuple[np.ndarray, np.ndarray]] = []
+    joint_surfaces: list[CuttingSurface] = []
+    b_idx = 0
     for surface in working.surfaces:
         if not hasattr(surface.region, "frame"):
             continue
         normal = surface.region.frame.basis_xyz[:, 2]
         origin = surface.region.frame.origin_xyz
         if BoundaryRole.ORIGINAL_EXTERIOR in surface.boundary_roles:
-            index = next(
-                (
-                    candidate_index
-                    for candidate_index, candidate in enumerate(boundary_surfaces)
-                    if candidate is surface
-                ),
-                None,
-            )
-            if index is None:
-                return (), CheckResult(
-                    check_id="system.reference_cells",
-                    status=CheckStatus.INDETERMINATE,
-                    method="P0 convex exterior half-space construction",
-                    diagnostics=(
-                        Diagnostic(
-                            code="INVALID_EDGE_INCIDENCE",
-                            severity=Severity.ERROR,
-                            stage="verification.system_checks",
-                            message="Boundary surface centroid could not be indexed",
-                        ),
-                    ),
-                )
+            support_centroid = boundary_centroids[b_idx]
             relative_directions = tuple(
-                float(np.dot(normal, support_point - origin))
-                for candidate_index, support_point in enumerate(
-                    boundary_support_points
-                )
-                if candidate_index != index
+                float(np.dot(normal, other_centroid - support_centroid))
+                for candidate_index, other_centroid in enumerate(boundary_centroids)
+                if candidate_index != b_idx and other_centroid is not None
             )
+            b_idx += 1
             meaningful = tuple(
                 value
                 for value in relative_directions
                 if abs(value) > 10.0 * tolerance_m
             )
-            if meaningful and all(value > 0.0 for value in meaningful):
-                normal = -normal
-            elif meaningful and not all(value < 0.0 for value in meaningful):
-                return (), CheckResult(
-                    check_id="system.reference_cells",
-                    status=CheckStatus.INDETERMINATE,
-                    method="P0 convex exterior half-space construction",
-                    diagnostics=(
+            if not meaningful:
+                return (), (), (), _result(
+                    "system.reference_cells",
+                    CheckStatus.INDETERMINATE,
+                    "P0 convex exterior half-space construction",
+                    (
                         Diagnostic(
                             code="UNSUPPORTED_GEOMETRY",
                             severity=Severity.WARNING,
                             stage="verification.system_checks",
-                            message=(
-                                "Boundary centroids do not define one "
-                                "convex supporting half-space"
-                            ),
+                            message="Exterior boundary centroids collapse to a single plane",
                         ),
                     ),
                 )
-            boundary_planes.append((normal, origin))
+            if all(value > 0.0 for value in meaningful):
+                normal = -normal
+            elif not all(value < 0.0 for value in meaningful):
+                return (), (), (), _result(
+                    "system.reference_cells",
+                    CheckStatus.INDETERMINATE,
+                    "P0 convex exterior half-space construction",
+                    (
+                        Diagnostic(
+                            code="UNSUPPORTED_GEOMETRY",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Boundary centroids do not define one convex supporting half-space",
+                        ),
+                    ),
+                )
+            boundary_planes.append((normal / float(np.linalg.norm(normal)), support_centroid))
         elif not surface.boundary_roles:
-            cut_planes.append((normal, origin))
+            cut_planes.append((normal / float(np.linalg.norm(normal)), origin))
+            joint_surfaces.append(surface)
 
     if len(boundary_planes) < 4:
-        return (), CheckResult(
-            check_id="system.reference_cells",
-            status=CheckStatus.INDETERMINATE,
-            method="P0 convex exterior half-space construction",
-            diagnostics=(
+        return (), (), (), _result(
+            "system.reference_cells",
+            CheckStatus.INDETERMINATE,
+            "P0 convex exterior half-space construction",
+            (
                 Diagnostic(
                     code="UNSUPPORTED_GEOMETRY",
                     severity=Severity.WARNING,
@@ -266,23 +519,76 @@ def _build_reference_cells(
             ),
         )
 
-    cell_constraints: list[
-        tuple[tuple[np.ndarray, np.ndarray], ...]
-    ] = [tuple(boundary_planes)]
+    return (
+        _deduplicate_planes(boundary_planes, tolerance_m, angle_tol),
+        tuple(cut_planes),
+        tuple(joint_surfaces),
+        None,
+    )
+
+
+def _split_convex_cells(
+    initial_cells: list[tuple[tuple[tuple[np.ndarray, np.ndarray], ...], tuple[np.ndarray, ...], float, int]],
+    cut_planes: Sequence[tuple[np.ndarray, np.ndarray]],
+    context: RunContext,
+) -> tuple[
+    list[tuple[tuple[tuple[np.ndarray, np.ndarray], ...], tuple[np.ndarray, ...], float, int]],
+    CheckResult | None,
+]:
+    tolerance_m = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
+    vol_tol = context.config.tolerances.degenerate_volume_m3
+    max_cells = context.config.verification_profile.maximum_reference_cells
+
+    cells = list(initial_cells)
     for normal, origin in cut_planes:
-        expanded: list[
-            tuple[tuple[np.ndarray, np.ndarray], ...]
-        ] = []
-        for constraints in cell_constraints:
-            expanded.append((*constraints, (normal, origin)))
-            expanded.append((*constraints, (-normal, origin)))
-        cell_constraints = expanded
-        if len(cell_constraints) > context.config.verification_profile.maximum_reference_cells:
-            return (), CheckResult(
-                check_id="system.reference_cells",
-                status=CheckStatus.INDETERMINATE,
-                method="P0 convex plane-cell enumeration",
-                diagnostics=(
+        if context.cancellation.is_cancelled:
+            return [], _result(
+                "system.reference_cells",
+                CheckStatus.INDETERMINATE,
+                "cancellation check",
+                (
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Reference cell construction cancelled",
+                    ),
+                ),
+            )
+        next_cells: list[tuple[tuple[tuple[np.ndarray, np.ndarray], ...], tuple[np.ndarray, ...], float, int]] = []
+        for constraints, verts, vol, tag in cells:
+            dists = [float(np.dot(normal, pt - origin)) for pt in verts]
+            min_d = min(dists)
+            max_d = max(dists)
+            if max_d <= 10.0 * tolerance_m:
+                next_cells.append((constraints, verts, vol, tag))
+                continue
+            if min_d >= -10.0 * tolerance_m:
+                next_cells.append((constraints, verts, vol, tag))
+                continue
+
+            for half_n in (normal, -normal):
+                child_constraints = _deduplicate_planes(
+                    (*constraints, (half_n, origin)),
+                    tolerance_m,
+                    angle_tol,
+                )
+                child_verts = _cell_vertices(child_constraints, tolerance_m)
+                if len(child_verts) < 4:
+                    continue
+                child_vol = _cell_volume(child_verts, child_constraints, tolerance_m, angle_tol)
+                if child_vol <= vol_tol:
+                    continue
+                next_cells.append((child_constraints, child_verts, child_vol, tag))
+
+        cells = next_cells
+        if len(cells) > max_cells:
+            return [], _result(
+                "system.reference_cells",
+                CheckStatus.INDETERMINATE,
+                "P0 convex plane-cell enumeration",
+                (
                     Diagnostic(
                         code="RESOURCE_LIMIT",
                         severity=Severity.WARNING,
@@ -292,21 +598,90 @@ def _build_reference_cells(
                 ),
             )
 
-    reference_cells = []
-    for constraints in cell_constraints:
-        vertices = _cell_vertices(constraints, tolerance_m)
-        volume = _cell_volume(vertices, constraints, tolerance_m)
-        if volume <= context.config.tolerances.degenerate_volume_m3:
-            continue
-        centroid = np.mean(np.vstack(vertices), axis=0)
-        reference_cells.append((centroid, np.vstack(vertices), volume))
+    return cells, None
 
-    if not reference_cells:
-        return (), CheckResult(
-            check_id="system.reference_cells",
-            status=CheckStatus.INDETERMINATE,
-            method="P0 convex plane-cell enumeration",
-            diagnostics=(
+
+def _cell_face_polygon_2d(
+    verts: tuple[np.ndarray, ...],
+    normal: np.ndarray,
+    origin: np.ndarray,
+    axis_x: np.ndarray,
+    axis_y: np.ndarray,
+    tolerance_m: float,
+) -> list[np.ndarray] | None:
+    on_plane = [
+        pt for pt in verts
+        if abs(float(np.dot(normal, pt - origin))) <= 10.0 * tolerance_m
+    ]
+    if len(on_plane) < 3:
+        return None
+    center = np.mean(np.vstack(on_plane), axis=0)
+    ordered = sorted(
+        on_plane,
+        key=lambda pt: math.atan2(
+            float(np.dot(pt - center, axis_y)),
+            float(np.dot(pt - center, axis_x)),
+        ),
+    )
+    pts2 = [
+        np.array([float(np.dot(pt - origin, axis_x)), float(np.dot(pt - origin, axis_y))])
+        for pt in ordered
+    ]
+    if _area_2d(pts2) < 0.0:
+        pts2.reverse()
+    return pts2
+
+
+def _build_reference_regions(
+    working: WorkingModel,
+    context: RunContext,
+) -> tuple[
+    list[tuple[tuple[tuple[np.ndarray, np.ndarray], ...], tuple[np.ndarray, ...], float, int]],
+    tuple[tuple[np.ndarray, np.ndarray], ...],
+    CheckResult | None,
+]:
+    tolerance_m = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
+    area_tol = context.config.tolerances.degenerate_area_m2
+    vol_tol = context.config.tolerances.degenerate_volume_m3
+
+    boundary_planes, cut_planes, joint_surfaces, failure = _extract_boundary_and_cut_planes(
+        working,
+        context,
+    )
+    if failure is not None:
+        return [], (), failure
+
+    init_verts = _cell_vertices(boundary_planes, tolerance_m)
+    init_vol = _cell_volume(init_verts, boundary_planes, tolerance_m, angle_tol)
+    if len(init_verts) < 4 or init_vol <= vol_tol:
+        return [], (), _result(
+            "system.reference_cells",
+            CheckStatus.INDETERMINATE,
+            "P0 convex exterior rock volume construction",
+            (
+                Diagnostic(
+                    code="UNSUPPORTED_GEOMETRY",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Exterior boundary does not enclose a non-degenerate convex volume",
+                ),
+            ),
+        )
+
+    cells, split_failure = _split_convex_cells(
+        [(boundary_planes, init_verts, init_vol, 0)],
+        cut_planes,
+        context,
+    )
+    if split_failure is not None:
+        return [], (), split_failure
+    if not cells:
+        return [], (), _result(
+            "system.reference_cells",
+            CheckStatus.INDETERMINATE,
+            "P0 convex plane-cell enumeration",
+            (
                 Diagnostic(
                     code="UNSUPPORTED_GEOMETRY",
                     severity=Severity.WARNING,
@@ -315,37 +690,100 @@ def _build_reference_cells(
                 ),
             ),
         )
-    return tuple(reference_cells), None
 
+    num_cells = len(cells)
+    parent = list(range(num_cells))
 
-def _reference_cell_assignment(
-    system: CandidateBlockSystem,
-    working: WorkingModel,
-    context: RunContext,
-    backend: GeometryBackend,
-) -> tuple[list[tuple[np.ndarray, float, int]], CheckResult | None]:
-    cells, failure = _build_reference_cells(working, context)
-    if failure is not None:
-        return [], failure
-    assignments: list[tuple[np.ndarray, float, int]] = []
-    for centroid, _vertices, volume in cells:
-        containing_blocks = 0
-        for block in system.blocks:
-            location = backend.point_in_block(
-                centroid,
-                block,
-                system,
-            )
-            if not location.is_success:
-                return [], CheckResult(
-                    check_id="system.reference_cells",
-                    status=CheckStatus.INDETERMINATE,
-                    method="reference-cell candidate assignment",
-                    diagnostics=location.diagnostics,
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    cos_thresh = math.cos(max(angle_tol, 1e-7))
+    bounds = [
+        (np.min(np.vstack(verts), axis=0), np.max(np.vstack(verts), axis=0))
+        for _c, verts, _v, _t in cells
+    ]
+    margin = 10.0 * tolerance_m
+
+    for i in range(num_cells):
+        min_i, max_i = bounds[i]
+        planes_i, verts_i, _vol_i, _tag_i = cells[i]
+        for j in range(i + 1, num_cells):
+            if _find(i) == _find(j):
+                continue
+            min_j, max_j = bounds[j]
+            if np.any(max_i + margin < min_j) or np.any(max_j + margin < min_i):
+                continue
+            planes_j, verts_j, _vol_j, _tag_j = cells[j]
+
+            shared_plane: tuple[np.ndarray, np.ndarray] | None = None
+            for ni, oi in planes_i:
+                for nj, oj in planes_j:
+                    if (
+                        float(np.dot(ni, nj)) <= -cos_thresh
+                        and abs(float(np.dot(ni, oj - oi))) <= margin
+                    ):
+                        shared_plane = (ni, oi)
+                        break
+                if shared_plane is not None:
+                    break
+            if shared_plane is None:
+                continue
+
+            sep_n, sep_o = shared_plane
+            axis_x, axis_y = _plane_basis(sep_n)
+            face_i = _cell_face_polygon_2d(verts_i, sep_n, sep_o, axis_x, axis_y, tolerance_m)
+            face_j = _cell_face_polygon_2d(verts_j, -sep_n, sep_o, axis_x, axis_y, tolerance_m)
+            if face_i is None or face_j is None:
+                continue
+            common_poly = _clip_convex_2d(face_i, face_j)
+            common_area = abs(_area_2d(common_poly))
+            if common_area <= area_tol:
+                continue
+
+            covered_area = 0.0
+            for js in joint_surfaces:
+                if not isinstance(js.region, PolygonRegion):
+                    continue
+                jn = js.region.frame.basis_xyz[:, 2]
+                jo = js.region.frame.origin_xyz
+                if (
+                    abs(float(np.dot(jn, sep_n))) < cos_thresh
+                    or abs(float(np.dot(sep_n, jo - sep_o))) > margin
+                ):
+                    continue
+                pts3 = (
+                    js.region.outer_loop_uv @ js.region.frame.basis_xyz[:, :2].T
+                    + jo
                 )
-            containing_blocks += int(location.value == 1)
-        assignments.append((centroid, volume, containing_blocks))
-    return assignments, None
+                j_pts2 = [
+                    np.array([float(np.dot(pt - sep_o, axis_x)), float(np.dot(pt - sep_o, axis_y))])
+                    for pt in pts3
+                ]
+                j_tris = triangulate_polygon_2d(j_pts2, area_tol=area_tol)
+                if not j_tris:
+                    continue
+                for tri in j_tris:
+                    clipped = _clip_convex_2d(common_poly, [tri[0], tri[1], tri[2]])
+                    covered_area += abs(_area_2d(clipped))
+
+            if common_area - covered_area > max(area_tol, 1e-6 * common_area):
+                _union(i, j)
+
+    roots = sorted({_find(i) for i in range(num_cells)})
+    root_to_region = {root: idx for idx, root in enumerate(roots)}
+    tagged_cells = [
+        (constraints, verts, vol, root_to_region[_find(idx)])
+        for idx, (constraints, verts, vol, _tag) in enumerate(cells)
+    ]
+    return tagged_cells, boundary_planes, None
 
 
 def check_duplicate_blocks(
@@ -354,9 +792,37 @@ def check_duplicate_blocks(
     *,
     backend: GeometryBackend,
 ) -> CheckResult:
-    del context, backend
-    signatures: dict[tuple[int, ...], int] = {}
+    del backend
+    if context.cancellation.is_cancelled:
+        return _result(
+            "system.duplicate_blocks",
+            CheckStatus.INDETERMINATE,
+            "cancellation check",
+            (
+                Diagnostic(
+                    code="CANCELLED",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Duplicate block check cancelled",
+                ),
+            ),
+        )
+
+    pos_tol = context.config.tolerances.position_residual_m
+    area_tol = context.config.tolerances.degenerate_area_m2
+    quant_grid = max(pos_tol, 1e-12)
+
     shells = {shell.shell_id: shell for shell in system.shells}
+    faces = {face.face_id: face for face in system.arrangement.faces}
+    edges = {edge.edge_id: edge for edge in system.arrangement.network.edges}
+    vertices = {
+        vertex.vertex_id: vertex.xyz
+        for vertex in system.arrangement.network.vertices.vertices
+    }
+
+    face_signatures: dict[tuple, int] = {}
+    geom_signatures: dict[tuple, int] = {}
+
     for block in system.blocks:
         shell = shells.get(block.outer_shell_id)
         if shell is None:
@@ -373,10 +839,13 @@ def check_duplicate_blocks(
                     ),
                 ),
             )
-        signature = tuple(
-            sorted(int(face_use.face_id) for face_use in shell.face_uses)
+
+        cavity_sig = tuple(sorted(int(cid) for cid in block.cavity_shell_ids))
+        face_sig = (
+            tuple(sorted(int(face_use.face_id) for face_use in shell.face_uses)),
+            cavity_sig,
         )
-        if signature in signatures:
+        if face_sig in face_signatures:
             return _result(
                 "system.duplicate_blocks",
                 CheckStatus.FAIL,
@@ -390,11 +859,108 @@ def check_duplicate_blocks(
                     ),
                 ),
             )
-        signatures[signature] = int(block.block_id)
+        face_signatures[face_sig] = int(block.block_id)
+
+        shell_tri_keys: list[tuple] = []
+        shell_vert_keys: set[tuple] = set()
+        for face_use in shell.face_uses:
+            face = faces.get(face_use.face_id)
+            if face is None:
+                return _result(
+                    "system.duplicate_blocks",
+                    CheckStatus.FAIL,
+                    "shell face reference",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Shell references an unknown face",
+                        ),
+                    ),
+                )
+            ordered_edges = face.outer_loop.edge_ids
+            if face_use.orientation == -1:
+                ordered_edges = tuple(reversed(ordered_edges))
+            poly_pts: list[np.ndarray] = []
+            for eid in ordered_edges:
+                edge = edges.get(eid)
+                if edge is None:
+                    return _result(
+                        "system.duplicate_blocks",
+                        CheckStatus.FAIL,
+                        "face edge reference",
+                        (
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Face references an unknown edge",
+                            ),
+                        ),
+                    )
+                vid = edge.start_vertex_id if face_use.orientation == 1 else edge.end_vertex_id
+                pt = vertices.get(vid)
+                if pt is None:
+                    return _result(
+                        "system.duplicate_blocks",
+                        CheckStatus.FAIL,
+                        "edge vertex reference",
+                        (
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Edge references an unknown vertex",
+                            ),
+                        ),
+                    )
+                poly_pts.append(pt)
+                shell_vert_keys.add(_quantize_point(pt, quant_grid))
+            tris = _triangulate_polygon_3d(poly_pts, area_tol=area_tol)
+            if tris:
+                for a, b, c in tris:
+                    shell_tri_keys.append(
+                        tuple(
+                            sorted(
+                                (
+                                    _quantize_point(a, quant_grid),
+                                    _quantize_point(b, quant_grid),
+                                    _quantize_point(c, quant_grid),
+                                )
+                            )
+                        )
+                    )
+            else:
+                shell_tri_keys.append(
+                    tuple(sorted(_quantize_point(p, quant_grid) for p in poly_pts))
+                )
+
+        geom_sig = (
+            tuple(sorted(shell_vert_keys)),
+            tuple(sorted(shell_tri_keys)),
+            cavity_sig,
+        )
+        if geom_sig in geom_signatures:
+            return _result(
+                "system.duplicate_blocks",
+                CheckStatus.FAIL,
+                "normalized geometric boundary duplicate candidate",
+                (
+                    Diagnostic(
+                        code="OVERLAPPING_BLOCKS",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Two block candidates share identical boundary geometry",
+                    ),
+                ),
+            )
+        geom_signatures[geom_sig] = int(block.block_id)
+
     return _result(
         "system.duplicate_blocks",
         CheckStatus.PASS,
-        "candidate face-set and shell reference uniqueness",
+        "candidate face-set and geometric boundary uniqueness",
     )
 
 
@@ -404,51 +970,141 @@ def check_interior_overlaps(
     *,
     backend: GeometryBackend,
 ) -> CheckResult:
-    bounds = [
-        _block_shell_bounds(system, block)
-        for block in system.blocks
-    ]
-    for first_index, first_bounds in enumerate(bounds):
-        if first_bounds is None:
-            return _result(
+    if context.cancellation.is_cancelled:
+        return _result(
+            "system.interior_overlaps",
+            CheckStatus.INDETERMINATE,
+            "cancellation check",
+            (
+                Diagnostic(
+                    code="CANCELLED",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Interior overlap check cancelled",
+                ),
+            ),
+        )
+
+    pos_tol = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
+    vol_tol = context.config.tolerances.degenerate_volume_m3
+
+    bounds: list[tuple[np.ndarray, np.ndarray]] = []
+    block_polyhedra: list[tuple[tuple[tuple[np.ndarray, np.ndarray], ...] | None, bool]] = []
+    for block in system.blocks:
+        bound, bound_failure = _block_shell_bounds(system, block)
+        if bound_failure is not None or bound is None:
+            return bound_failure or _result(
                 "system.interior_overlaps",
-                CheckStatus.INDETERMINATE,
+                CheckStatus.FAIL,
                 "block AABB construction",
                 (
                     Diagnostic(
-                        code="UNSUPPORTED_GEOMETRY",
-                        severity=Severity.WARNING,
+                        code="INVALID_EDGE_INCIDENCE",
+                        severity=Severity.ERROR,
                         stage="verification.system_checks",
                         message="Block bounds could not be constructed",
                     ),
                 ),
             )
-        first_minimum, first_maximum = first_bounds
+        bounds.append(bound)
+        block_polyhedra.append(_block_outward_planes(system, block, pos_tol, angle_tol))
+
+    for first_index, (first_minimum, first_maximum) in enumerate(bounds):
+        first_planes, first_convex = block_polyhedra[first_index]
         for second_index in range(first_index + 1, len(bounds)):
-            second_bounds = bounds[second_index]
-            if second_bounds is None:
-                continue
-            second_minimum, second_maximum = second_bounds
+            if context.cancellation.is_cancelled:
+                return _result(
+                    "system.interior_overlaps",
+                    CheckStatus.INDETERMINATE,
+                    "cancellation check",
+                    (
+                        Diagnostic(
+                            code="CANCELLED",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Interior overlap check cancelled",
+                        ),
+                    ),
+                )
+            second_minimum, second_maximum = bounds[second_index]
             overlap_minimum = np.maximum(first_minimum, second_minimum)
             overlap_maximum = np.minimum(first_maximum, second_maximum)
-            if np.any(overlap_maximum <= overlap_minimum):
+            if np.any(overlap_maximum - overlap_minimum <= pos_tol):
                 continue
+            second_planes, second_convex = block_polyhedra[second_index]
+
+            if (
+                first_convex
+                and second_convex
+                and first_planes is not None
+                and second_planes is not None
+            ):
+                cos_thresh = math.cos(max(angle_tol, 1e-7))
+                if any(
+                    float(np.dot(na, nb)) <= -cos_thresh
+                    and float(np.dot(na, oa - ob)) <= 10.0 * pos_tol
+                    for na, oa in first_planes
+                    for nb, ob in second_planes
+                ):
+                    continue
+                combined_planes = _deduplicate_planes(
+                    (*first_planes, *second_planes),
+                    pos_tol,
+                    angle_tol,
+                )
+                inter_verts = _cell_vertices(combined_planes, pos_tol)
+                if len(inter_verts) < 4:
+                    continue
+                inter_vol = _cell_volume(inter_verts, combined_planes, pos_tol, angle_tol)
+                if inter_vol <= vol_tol:
+                    continue
+                witness = np.mean(np.vstack(inter_verts), axis=0)
+                first_loc = backend.point_in_block(witness, system.blocks[first_index], system)
+                second_loc = backend.point_in_block(witness, system.blocks[second_index], system)
+                if not first_loc.is_success or not second_loc.is_success:
+                    return _result(
+                        "system.interior_overlaps",
+                        CheckStatus.INDETERMINATE,
+                        "convex polyhedron overlap point-in-block witness",
+                        (*first_loc.diagnostics, *second_loc.diagnostics),
+                    )
+                if first_loc.value == 1 and second_loc.value == 1:
+                    return _result(
+                        "system.interior_overlaps",
+                        CheckStatus.FAIL,
+                        "convex half-space intersection witness",
+                        (
+                            Diagnostic(
+                                code="OVERLAPPING_BLOCKS",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Two blocks share a positive-volume interior overlap",
+                            ),
+                        ),
+                    )
+                return _result(
+                    "system.interior_overlaps",
+                    CheckStatus.INDETERMINATE,
+                    "convex half-space overlap ambiguity",
+                    (
+                        Diagnostic(
+                            code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Overlap polyhedron witness lies on block boundary",
+                        ),
+                    ),
+                )
+
             center = (overlap_minimum + overlap_maximum) * 0.5
-            first_location = backend.point_in_block(
-                center,
-                system.blocks[first_index],
-                system,
-            )
-            second_location = backend.point_in_block(
-                center,
-                system.blocks[second_index],
-                system,
-            )
+            first_location = backend.point_in_block(center, system.blocks[first_index], system)
+            second_location = backend.point_in_block(center, system.blocks[second_index], system)
             if not first_location.is_success or not second_location.is_success:
                 return _result(
                     "system.interior_overlaps",
                     CheckStatus.INDETERMINATE,
-                    "candidate overlap point-in-block validation",
+                    "non-convex overlap point-in-block validation",
                     (*first_location.diagnostics, *second_location.diagnostics),
                 )
             if first_location.value == 1 and second_location.value == 1:
@@ -465,10 +1121,25 @@ def check_interior_overlaps(
                         ),
                     ),
                 )
+            if first_location.value >= 0 and second_location.value >= 0:
+                return _result(
+                    "system.interior_overlaps",
+                    CheckStatus.INDETERMINATE,
+                    "non-convex AABB boundary overlap ambiguity",
+                    (
+                        Diagnostic(
+                            code="UNSUPPORTED_GEOMETRY",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Cannot prove non-overlap for non-convex blocks with touching bounds",
+                        ),
+                    ),
+                )
+
     return _result(
         "system.interior_overlaps",
         CheckStatus.PASS,
-        "P0 AABB candidates with strict interior witnesses",
+        "deterministic convex half-space intersection and interior witness overlap check",
     )
 
 
@@ -479,12 +1150,39 @@ def check_coverage(
     *,
     backend: GeometryBackend,
 ) -> CheckResult:
-    assignments, failure = _reference_cell_assignment(
-        system,
-        working,
-        context,
-        backend,
-    )
+    if context.cancellation.is_cancelled:
+        return _result(
+            "system.coverage",
+            CheckStatus.INDETERMINATE,
+            "cancellation check",
+            (
+                Diagnostic(
+                    code="CANCELLED",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Coverage check cancelled",
+                ),
+            ),
+        )
+    if system.model_revision != working.model_revision:
+        return _result(
+            "system.coverage",
+            CheckStatus.FAIL,
+            "revision consistency",
+            (
+                Diagnostic(
+                    code="REVISION_MISMATCH",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Candidate and working revisions differ",
+                ),
+            ),
+        )
+
+    pos_tol = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
+
+    regions, boundary_planes, failure = _build_reference_regions(working, context)
     if failure is not None:
         return _result(
             "system.coverage",
@@ -492,24 +1190,217 @@ def check_coverage(
             failure.method,
             failure.diagnostics,
         )
-    if any(container_count == 0 for _, _, container_count in assignments):
+
+    if not system.blocks:
         return _result(
             "system.coverage",
             CheckStatus.FAIL,
-            "independent convex reference-cell coverage",
+            "candidate block presence",
             (
                 Diagnostic(
                     code="UNCOVERED_REGION",
                     severity=Severity.ERROR,
                     stage="verification.system_checks",
-                    message="At least one reference cell is not covered by a candidate block",
+                    message="No candidate blocks exist to cover reference regions",
                 ),
             ),
         )
+
+    # Check candidate blocks do not protrude outside original rock solid exterior half-spaces
+    candidate_cut_planes: list[tuple[np.ndarray, np.ndarray]] = []
+    for block in system.blocks:
+        verts, v_fail = _block_shell_vertices(system, block)
+        if v_fail is not None or verts is None:
+            return _result(
+                "system.coverage",
+                CheckStatus.FAIL,
+                v_fail.method if v_fail else "block vertex lookup",
+                v_fail.diagnostics if v_fail else (),
+            )
+        for v_pt in verts:
+            for b_norm, b_orig in boundary_planes:
+                if float(np.dot(b_norm, v_pt - b_orig)) > 10.0 * pos_tol:
+                    return _result(
+                        "system.coverage",
+                        CheckStatus.FAIL,
+                        "exterior protrusion validation",
+                        (
+                            Diagnostic(
+                                code="OVERLAPPING_BLOCKS",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Candidate block protrudes outside the original source solid",
+                            ),
+                        ),
+                    )
+        b_planes, _ = _block_outward_planes(system, block, pos_tol, angle_tol)
+        if b_planes:
+            candidate_cut_planes.extend(b_planes)
+
+    unique_cand_planes = _deduplicate_planes(candidate_cut_planes, pos_tol, angle_tol)
+    refined_cells, refine_fail = _split_convex_cells(regions, unique_cand_planes, context)
+    if refine_fail is not None:
+        return _result(
+            "system.coverage",
+            refine_fail.status,
+            refine_fail.method,
+            refine_fail.diagnostics,
+        )
+    if not refined_cells:
+        return _result(
+            "system.coverage",
+            CheckStatus.INDETERMINATE,
+            "refined reference cell enumeration",
+            (
+                Diagnostic(
+                    code="UNSUPPORTED_GEOMETRY",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Refined reference cells collapsed to empty set",
+                ),
+            ),
+        )
+
+    region_owners: dict[int, set[int]] = {}
+    block_regions: dict[int, set[int]] = {}
+
+    for _constraints, verts, _vol, region_id in refined_cells:
+        if context.cancellation.is_cancelled:
+            return _result(
+                "system.coverage",
+                CheckStatus.INDETERMINATE,
+                "cancellation check",
+                (
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Coverage check cancelled",
+                    ),
+                ),
+            )
+        centroid = np.mean(np.vstack(verts), axis=0)
+        owners: list[int] = []
+        for block in system.blocks:
+            location = backend.point_in_block(centroid, block, system)
+            if location.status == OperationStatus.FAILED:
+                return _result(
+                    "system.coverage",
+                    CheckStatus.FAIL,
+                    "refined cell ownership check",
+                    location.diagnostics,
+                )
+            if not location.is_success or location.value is None:
+                return _result(
+                    "system.coverage",
+                    CheckStatus.INDETERMINATE,
+                    "refined cell ownership check",
+                    location.diagnostics,
+                )
+            if location.value == 0:
+                return _result(
+                    "system.coverage",
+                    CheckStatus.INDETERMINATE,
+                    "refined cell ownership check",
+                    (
+                        Diagnostic(
+                            code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Refined reference cell centroid lies on a candidate boundary",
+                        ),
+                    ),
+                )
+            if location.value == 1:
+                owners.append(int(block.block_id))
+
+        if not owners:
+            return _result(
+                "system.coverage",
+                CheckStatus.FAIL,
+                "subdivided convex reference-cell coverage",
+                (
+                    Diagnostic(
+                        code="UNCOVERED_REGION",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="At least one reference sub-cell is not covered by a candidate block",
+                    ),
+                ),
+            )
+        if len(owners) > 1:
+            return _result(
+                "system.coverage",
+                CheckStatus.FAIL,
+                "subdivided convex reference-cell exclusivity",
+                (
+                    Diagnostic(
+                        code="OVERLAPPING_BLOCKS",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="At least one reference sub-cell belongs to multiple candidate blocks",
+                    ),
+                ),
+            )
+        owner_id = owners[0]
+        region_owners.setdefault(region_id, set()).add(owner_id)
+        block_regions.setdefault(owner_id, set()).add(region_id)
+
+    for region_id, owner_ids in region_owners.items():
+        if len(owner_ids) != 1:
+            return _result(
+                "system.coverage",
+                CheckStatus.FAIL,
+                "1:1 reference-region to candidate-block bijection",
+                (
+                    Diagnostic(
+                        code="UNCOVERED_REGION",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message=f"Reference region {region_id} maps to multiple candidate blocks",
+                    ),
+                ),
+            )
+
+    for block_id, mapped_regions in block_regions.items():
+        if len(mapped_regions) != 1:
+            return _result(
+                "system.coverage",
+                CheckStatus.FAIL,
+                "1:1 reference-region to candidate-block bijection",
+                (
+                    Diagnostic(
+                        code="UNCOVERED_REGION",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message=(
+                            f"Candidate block {block_id} incorrectly spans multiple "
+                            "joint-separated reference regions"
+                        ),
+                    ),
+                ),
+            )
+
+    expected_block_ids = {int(block.block_id) for block in system.blocks}
+    if set(block_regions) != expected_block_ids:
+        return _result(
+            "system.coverage",
+            CheckStatus.FAIL,
+            "1:1 reference-region to candidate-block bijection",
+            (
+                Diagnostic(
+                    code="OVERLAPPING_BLOCKS",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Some candidate blocks do not own any distinct reference region",
+                ),
+            ),
+        )
+
     return _result(
         "system.coverage",
         CheckStatus.PASS,
-        "every independent convex reference cell has a candidate owner",
+        "subdivided finite-joint reference regions establish 1:1 coverage with candidate blocks",
     )
 
 
@@ -520,6 +1411,20 @@ def check_volume_balance(
     *,
     backend: GeometryBackend,
 ) -> CheckResult:
+    if context.cancellation.is_cancelled:
+        return _result(
+            "system.volume_balance",
+            CheckStatus.INDETERMINATE,
+            "cancellation check",
+            (
+                Diagnostic(
+                    code="CANCELLED",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Volume balance check cancelled",
+                ),
+            ),
+        )
     if system.model_revision != working.model_revision:
         return _result(
             "system.volume_balance",
@@ -534,7 +1439,12 @@ def check_volume_balance(
                 ),
             ),
         )
-    reference_cells, reference_failure = _build_reference_cells(
+
+    pos_tol = context.config.tolerances.position_residual_m
+    angle_tol = context.config.tolerances.angle_rad
+    vol_tol = context.config.tolerances.degenerate_volume_m3
+
+    boundary_planes, _cuts, _joints, reference_failure = _extract_boundary_and_cut_planes(
         working,
         context,
     )
@@ -545,13 +1455,42 @@ def check_volume_balance(
             reference_failure.method,
             reference_failure.diagnostics,
         )
-    source_volume = sum(volume for _, _, volume in reference_cells)
+
+    source_verts = _cell_vertices(boundary_planes, pos_tol)
+    source_volume = _cell_volume(source_verts, boundary_planes, pos_tol, angle_tol)
+    if len(source_verts) < 4 or source_volume <= vol_tol:
+        return _result(
+            "system.volume_balance",
+            CheckStatus.INDETERMINATE,
+            "source exterior rock solid volume calculation",
+            (
+                Diagnostic(
+                    code="UNSUPPORTED_GEOMETRY",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Exterior boundary faces do not enclose a non-degenerate volume",
+                ),
+            ),
+        )
+
+    shells = {shell.shell_id: shell for shell in system.shells}
     block_volume = 0.0
     for block in system.blocks:
-        shell = next(
-            (shell for shell in system.shells if shell.shell_id == block.outer_shell_id),
-            None,
-        )
+        if block.cavity_shell_ids:
+            return _result(
+                "system.volume_balance",
+                CheckStatus.INDETERMINATE,
+                "P0 single-shell volume balance",
+                (
+                    Diagnostic(
+                        code="UNSUPPORTED_MULTIPLE_SHELLS",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Cavity shells are outside P0",
+                    ),
+                ),
+            )
+        shell = shells.get(block.outer_shell_id)
         if shell is None:
             return _result(
                 "system.volume_balance",
@@ -567,6 +1506,13 @@ def check_volume_balance(
                 ),
             )
         measure = backend.measure_shell(shell, system.arrangement)
+        if measure.status == OperationStatus.FAILED:
+            return _result(
+                "system.volume_balance",
+                CheckStatus.FAIL,
+                "candidate shell measurement",
+                measure.diagnostics,
+            )
         if not measure.is_success or measure.value is None:
             return _result(
                 "system.volume_balance",
@@ -574,7 +1520,22 @@ def check_volume_balance(
                 "candidate shell measurement",
                 measure.diagnostics,
             )
-        block_volume += abs(measure.value.value)
+        vol = float(measure.value.value)
+        if not np.isfinite(vol) or vol <= 0.0:
+            return _result(
+                "system.volume_balance",
+                CheckStatus.FAIL,
+                "positive block volume requirement",
+                (
+                    Diagnostic(
+                        code="NONMANIFOLD_BOUNDARY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Candidate block has non-positive or non-finite signed volume",
+                    ),
+                ),
+            )
+        block_volume += vol
 
     tolerance = (
         context.config.tolerances.volume_comparison_abs_m3
@@ -584,18 +1545,32 @@ def check_volume_balance(
         return _result(
             "system.volume_balance",
             CheckStatus.PASS,
-            "block total versus P0 unit-rock volume",
+            "block total versus P0 exterior source solid volume",
+        )
+    if block_volume > source_volume + tolerance:
+        return _result(
+            "system.volume_balance",
+            CheckStatus.FAIL,
+            "block total versus P0 exterior source solid volume",
+            (
+                Diagnostic(
+                    code="OVERLAPPING_BLOCKS",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Block volume sum exceeds the source solid volume",
+                ),
+            ),
         )
     return _result(
         "system.volume_balance",
         CheckStatus.FAIL,
-        "block total versus P0 unit-rock volume",
+        "block total versus P0 exterior source solid volume",
         (
             Diagnostic(
                 code="UNCOVERED_REGION",
                 severity=Severity.ERROR,
                 stage="verification.system_checks",
-                message="Block volume sum differs from the source volume",
+                message="Block volume sum is smaller than the source solid volume",
             ),
         ),
     )
@@ -607,7 +1582,20 @@ def check_interface_consistency(
     working: WorkingModel,
     context: RunContext,
 ) -> CheckResult:
-    del context
+    if context.cancellation.is_cancelled:
+        return _result(
+            "system.interface_consistency",
+            CheckStatus.INDETERMINATE,
+            "cancellation check",
+            (
+                Diagnostic(
+                    code="CANCELLED",
+                    severity=Severity.WARNING,
+                    stage="verification.system_checks",
+                    message="Interface consistency check cancelled",
+                ),
+            ),
+        )
     if system.model_revision != working.model_revision:
         return _result(
             "system.interface_consistency",
@@ -622,16 +1610,93 @@ def check_interface_consistency(
                 ),
             ),
         )
-    face_ids = {
-        face.face_id
+
+    faces_by_id: dict[int, FacePatch] = {
+        int(face.face_id): face
         for face in system.arrangement.faces
     }
-    block_ids = {
-        block.block_id
-        for block in system.blocks
+    shells_by_id: dict[int, Shell] = {
+        int(shell.shell_id): shell
+        for shell in system.shells
     }
+    block_ids = {int(block.block_id) for block in system.blocks}
+    working_surfaces = {
+        int(surface.surface_id): surface
+        for surface in working.surfaces
+    }
+
+    uses_by_face: dict[int, list[tuple[int, int]]] = {}
+    for block in system.blocks:
+        if block.cavity_shell_ids:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.INDETERMINATE,
+                "P0 single-shell interface profile",
+                (
+                    Diagnostic(
+                        code="UNSUPPORTED_MULTIPLE_SHELLS",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Cavity shells are outside P0",
+                    ),
+                ),
+            )
+        shell = shells_by_id.get(int(block.outer_shell_id))
+        if shell is None:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "block shell reference",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Block references an unknown outer shell",
+                    ),
+                ),
+            )
+        for face_use in shell.face_uses:
+            fid = int(face_use.face_id)
+            if fid not in faces_by_id:
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "shell face reference",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Shell references an unknown FaceId",
+                        ),
+                    ),
+                )
+            uses_by_face.setdefault(fid, []).append(
+                (int(block.block_id), face_use.orientation)
+            )
+
+    seen_interface_faces: set[int] = set()
     for interface in interfaces:
-        if interface.face_id not in face_ids:
+        fid = int(interface.face_id)
+        if fid in seen_interface_faces:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "interface face uniqueness",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message=f"Duplicate SharedInterface for FaceId {fid}",
+                    ),
+                ),
+            )
+        seen_interface_faces.add(fid)
+
+        face = faces_by_id.get(fid)
+        if face is None:
             return _result(
                 "system.interface_consistency",
                 CheckStatus.FAIL,
@@ -645,8 +1710,9 @@ def check_interface_consistency(
                     ),
                 ),
             )
+
         for side in (interface.side_a, interface.side_b):
-            if side.block_id is not None and side.block_id not in block_ids:
+            if side.block_id is not None and int(side.block_id) not in block_ids:
                 return _result(
                     "system.interface_consistency",
                     CheckStatus.FAIL,
@@ -660,8 +1726,220 @@ def check_interface_consistency(
                         ),
                     ),
                 )
+
+        if interface.side_a.block_id is None and interface.side_b.block_id is None:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "interface region side validation",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Interface cannot connect exterior to exterior",
+                    ),
+                ),
+            )
+
+        if (
+            interface.side_a.block_id is not None
+            and interface.side_b.block_id is not None
+            and int(interface.side_a.block_id) == int(interface.side_b.block_id)
+        ):
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "distinct block interface requirement",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Interface cannot have the same block on both sides",
+                    ),
+                ),
+            )
+
+        uses = uses_by_face.get(fid)
+        if not uses:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "interface face-use match",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message=f"Interface for unused FaceId {fid}",
+                    ),
+                ),
+            )
+
+        if working_surfaces:
+            if not face.support_surface_ids or any(
+                int(sid) not in working_surfaces for sid in face.support_surface_ids
+            ):
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "interface support surface provenance",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Face {fid} lacks valid working support surfaces",
+                        ),
+                    ),
+                )
+            support_surfs = tuple(
+                working_surfaces[int(sid)] for sid in face.support_surface_ids
+            )
+            surf_roles = frozenset().union(*(s.boundary_roles for s in support_surfs))
+            surf_sources = {
+                src
+                for s in support_surfs
+                for src in s.source.source_ids
+            }
+            if any(src not in surf_sources for src in interface.source_ids):
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "interface source provenance",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Interface for FaceId {fid} carries invalid source IDs",
+                        ),
+                    ),
+                )
+        else:
+            surf_roles = None
+
+        if len(uses) == 1:
+            used_bid, _orient = uses[0]
+            sides = (interface.side_a, interface.side_b)
+            block_sides = [s for s in sides if s.block_id is not None]
+            ext_sides = [s for s in sides if s.exterior_region_ref is not None]
+            if (
+                len(block_sides) != 1
+                or len(ext_sides) != 1
+                or int(block_sides[0].block_id) != used_bid
+                or ext_sides[0].exterior_region_ref != "exterior"
+                or interface.boundary_roles != frozenset((BoundaryRole.ORIGINAL_EXTERIOR,))
+            ):
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "single-sided exterior interface contract",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Single-used FaceId {fid} must have ORIGINAL_EXTERIOR and exterior side",
+                        ),
+                    ),
+                )
+            if surf_roles is not None and BoundaryRole.ORIGINAL_EXTERIOR not in surf_roles:
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "single-sided exterior working provenance",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Single-used FaceId {fid} lacks ORIGINAL_EXTERIOR working surface role",
+                        ),
+                    ),
+                )
+        elif len(uses) == 2:
+            (b0, o0), (b1, o1) = uses
+            if b0 == b1 or o0 != -o1:
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "shared face opposite orientation check",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Shared FaceId {fid} lacks opposite orientations between distinct blocks",
+                        ),
+                    ),
+                )
+            if (
+                interface.side_a.block_id is None
+                or interface.side_b.block_id is None
+                or {int(interface.side_a.block_id), int(interface.side_b.block_id)} != {b0, b1}
+                or interface.boundary_roles != frozenset((BoundaryRole.JOINT_INTERFACE,))
+            ):
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "two-sided joint interface contract",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Two-used FaceId {fid} interface sides or role mismatch",
+                        ),
+                    ),
+                )
+            if surf_roles is not None and BoundaryRole.ORIGINAL_EXTERIOR in surf_roles:
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "shared joint working provenance",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=f"Exterior boundary FaceId {fid} cannot be shared between two blocks",
+                        ),
+                    ),
+                )
+        else:
+            return _result(
+                "system.interface_consistency",
+                CheckStatus.FAIL,
+                "manifold face-use multiplicity",
+                (
+                    Diagnostic(
+                        code="INTERFACE_INCONSISTENCY",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message=f"FaceId {fid} is used by more than two blocks",
+                    ),
+                ),
+            )
+
+    if seen_interface_faces != set(uses_by_face):
+        return _result(
+            "system.interface_consistency",
+            CheckStatus.FAIL,
+            "complete block face interface coverage",
+            (
+                Diagnostic(
+                    code="INTERFACE_INCONSISTENCY",
+                    severity=Severity.ERROR,
+                    stage="verification.system_checks",
+                    message="Every block shell face use must have a matching SharedInterface",
+                ),
+            ),
+        )
+
     return _result(
         "system.interface_consistency",
         CheckStatus.PASS,
-        "face and block reference consistency",
+        "1:1 face-use matching, opposite orientations, role/side consistency, and working provenance",
     )

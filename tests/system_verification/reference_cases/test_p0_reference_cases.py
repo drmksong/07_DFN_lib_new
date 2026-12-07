@@ -10,6 +10,8 @@ from rockblocks.domain.source import SourceModel
 from tests.fixtures.assertions import assert_case
 from tests.fixtures.builders import reference_case, system_config
 
+pytestmark = [pytest.mark.system_verification, pytest.mark.p0]
+
 
 EXPECTED_CASES = (
     ("T00", (1.0,), 0),

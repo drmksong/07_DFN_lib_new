@@ -1,6 +1,7 @@
 """Shell grouping."""
 
 from dataclasses import dataclass
+import math
 from typing import Mapping, Sequence
 
 import numpy as np
@@ -9,12 +10,23 @@ from rockblocks.application.context import RunContext
 from rockblocks.domain.blocks import BlockCandidate, CandidateBlockSystem, Shell
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
-from rockblocks.domain.ids import ShellId
+from rockblocks.domain.ids import BlockId, ShellId
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.topology import FaceArrangement, FaceUse
 from rockblocks.domain.working import WorkingModel
-from rockblocks.geometry.backend.protocol import GeometryBackend
+from rockblocks.geometry._triangulation import _triangulate_polygon_3d
 from rockblocks.geometry.arrays import readonly_float_array
+from rockblocks.geometry.backend.protocol import GeometryBackend
+
+
+def _kv_point_key(point: np.ndarray, tol: float) -> tuple:
+    raw = tuple(0.0 if float(c) == 0.0 else float(c) for c in point)
+    if tol > 0.0 and 1.0 / tol <= float(2**52) and all(
+        abs(c) / tol <= float(2**52) for c in raw
+    ):
+        quantized = tuple(int(math.floor(c / tol + 0.5)) for c in raw)
+        return quantized, raw
+    return raw
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +93,8 @@ class ShellGrouper:
         self,
         shell: Shell,
         arrangement: FaceArrangement,
+        *,
+        area_tol: float | None = None,
     ) -> float:
         vertices = {
             int(vertex.vertex_id): readonly_float_array(
@@ -97,7 +111,7 @@ class ShellGrouper:
             int(face.face_id): face
             for face in arrangement.faces
         }
-        triangles = []
+        triangles: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         for face_use in shell.face_uses:
             face = faces.get(int(face_use.face_id))
             if face is None:
@@ -119,14 +133,10 @@ class ShellGrouper:
                     polygon.append(vertices[vertex_id])
             if len(polygon) < 3:
                 continue
-            for index in range(1, len(polygon) - 1):
-                triangles.append(
-                    (
-                        polygon[0],
-                        polygon[index],
-                        polygon[index + 1],
-                    )
-                )
+            face_triangles = _triangulate_polygon_3d(polygon, area_tol=area_tol)
+            if face_triangles is None:
+                continue
+            triangles.extend(face_triangles)
         if not triangles:
             return 0.0
         volume_reference = triangles[0][0]
@@ -149,6 +159,7 @@ class ShellGrouper:
         arrangement: FaceArrangement,
         model_revision: str,
         position_tolerance_m: float,
+        area_tolerance_m2: float = 1e-14,
     ) -> OperationResult[np.ndarray]:
         coordinates = self._shell_coordinates(shell, arrangement)
         if not coordinates:
@@ -180,7 +191,7 @@ class ShellGrouper:
             )
 
         temporary_block = BlockCandidate(
-            block_id=0,
+            block_id=BlockId(0),
             outer_shell_id=shell.shell_id,
             cavity_shell_ids=(),
         )
@@ -224,28 +235,34 @@ class ShellGrouper:
                     if face_use.orientation == 1
                     else int(edge.end_vertex_id)
                 )
-                polygon.append(vertices_by_id[vertex_id])
-            for index in range(1, len(polygon) - 1):
-                first = polygon[0]
-                second = polygon[index]
-                third = polygon[index + 1]
+                if vertex_id in vertices_by_id:
+                    polygon.append(vertices_by_id[vertex_id])
+            face_triangles = _triangulate_polygon_3d(
+                polygon,
+                area_tol=area_tolerance_m2,
+            )
+            if not face_triangles:
+                continue
+            for first, second, third in face_triangles:
                 normal = np.cross(second - first, third - first)
                 normal_norm = float(np.linalg.norm(normal))
-                if normal_norm == 0.0:
-                    continue
                 area = 0.5 * normal_norm
+                if area <= area_tolerance_m2:
+                    continue
                 perimeter = float(
                     np.linalg.norm(second - first)
                     + np.linalg.norm(third - second)
                     + np.linalg.norm(first - third)
                 )
+                if perimeter <= 0.0:
+                    continue
                 inradius = 2.0 * area / perimeter
                 points_key = tuple(
                     sorted(
                         (
-                            tuple(float(value) for value in first),
-                            tuple(float(value) for value in second),
-                            tuple(float(value) for value in third),
+                            _kv_point_key(first, position_tolerance_m),
+                            _kv_point_key(second, position_tolerance_m),
+                            _kv_point_key(third, position_tolerance_m),
                         )
                     )
                 )
@@ -284,7 +301,10 @@ class ShellGrouper:
                 if location.status == OperationStatus.UNCERTAIN:
                     continue
                 if not location.is_success:
-                    return location
+                    return OperationResult.stop(
+                        location.status,
+                        diagnostics=location.diagnostics,
+                    )
                 if location.value == 1:
                     return OperationResult.ok(trial)
 
@@ -305,12 +325,35 @@ class ShellGrouper:
         shells: Sequence[Shell],
         arrangement: FaceArrangement,
         working: WorkingModel,
-        context: RunContext,
+        context: RunContext | None = None,
     ) -> OperationResult[ShellGroupingResult]:
+        if context is not None and context.cancellation.is_cancelled:
+            return OperationResult.stop(
+                OperationStatus.CANCELLED,
+                diagnostics=(
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="reconstruction.shell_grouping",
+                        message="Shell grouping cancelled",
+                    ),
+                ),
+            )
+
         epsilon_position = (
             context.config.tolerances.position_residual_m
             if context is not None
             else 1e-10
+        )
+        epsilon_area = (
+            context.config.tolerances.degenerate_area_m2
+            if context is not None
+            else 1e-14
+        )
+        epsilon_volume = (
+            context.config.tolerances.degenerate_volume_m3
+            if context is not None
+            else 1e-14
         )
         if arrangement.model_revision != working.model_revision:
             return OperationResult.stop(
@@ -329,13 +372,28 @@ class ShellGrouper:
         contained: dict[ShellId, tuple[ShellId, ...]] = {}
         interior_points: dict[ShellId, np.ndarray] = {}
         shells_to_return: list[Shell] = []
-        epsilon_volume = 1e-14
 
         for shell in shells:
+            if context is not None and context.cancellation.is_cancelled:
+                return OperationResult.stop(
+                    OperationStatus.CANCELLED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="CANCELLED",
+                            severity=Severity.WARNING,
+                            stage="reconstruction.shell_grouping",
+                            message="Shell grouping cancelled",
+                        ),
+                    ),
+                )
+
             shell_id = shell.shell_id
             measured = self.backend.measure_shell(shell, arrangement)
             if not measured.is_success:
-                return measured
+                return OperationResult.stop(
+                    measured.status,
+                    diagnostics=measured.diagnostics,
+                )
             if measured.value is None:
                 return OperationResult.stop(
                     OperationStatus.FAILED,
@@ -349,7 +407,7 @@ class ShellGrouper:
                     ),
                 )
 
-            signed = self._signed_volume(shell, arrangement)
+            signed = float(measured.value.value)
             if abs(signed) <= epsilon_volume:
                 return OperationResult.stop(
                     OperationStatus.UNCERTAIN,
@@ -362,37 +420,33 @@ class ShellGrouper:
                         ),
                     ),
                 )
-            signed_volume[shell_id] = signed
 
-            flipped_shell = Shell(
-                shell_id=shell.shell_id,
-                face_uses=tuple(
-                    FaceUse(
-                        face_use_id=face_use.face_use_id,
-                        face_id=face_use.face_id,
-                        orientation=-face_use.orientation,
-                    )
-                    for face_use in shell.face_uses
-                ),
-            )
-            normalized_shell = shell
+            target_shell = shell
+            if signed < 0.0:
+                target_shell = Shell(
+                    shell_id=shell.shell_id,
+                    face_uses=tuple(
+                        FaceUse(
+                            face_use_id=face_use.face_use_id,
+                            face_id=face_use.face_id,
+                            orientation=-face_use.orientation,
+                        )
+                        for face_use in shell.face_uses
+                    ),
+                )
+
             point_result = self._find_interior_point(
-                normalized_shell,
+                target_shell,
                 arrangement,
                 working.model_revision,
                 epsilon_position,
+                epsilon_area,
             )
-            if point_result.status == OperationStatus.UNCERTAIN:
-                point_result = self._find_interior_point(
-                    flipped_shell,
-                    arrangement,
-                    working.model_revision,
-                    epsilon_position,
-                )
-                if point_result.is_success and point_result.value is not None:
-                    normalized_shell = flipped_shell
             if not point_result.is_success:
-                return point_result
+                return OperationResult.stop(
+                    point_result.status,
+                    diagnostics=point_result.diagnostics,
+                )
             if point_result.value is None:
                 return OperationResult.stop(
                     OperationStatus.FAILED,
@@ -405,33 +459,53 @@ class ShellGrouper:
                         ),
                     ),
                 )
-            candidate = point_result.value
             shells_to_return.append(shell)
             signed_volume[shell_id] = signed
-            interior_points[shell_id] = candidate
+            interior_points[shell_id] = point_result.value
             contained[shell_id] = ()
 
         normalized_shells = tuple(shells_to_return)
         for outer in normalized_shells:
             if signed_volume[outer.shell_id] <= 0.0:
                 continue
+            outer_faces = {
+                int(face_use.face_id)
+                for face_use in outer.face_uses
+            }
+            outer_orientations = {
+                int(face_use.face_id): face_use.orientation
+                for face_use in outer.face_uses
+            }
+            temporary_block = BlockCandidate(
+                block_id=BlockId(0),
+                outer_shell_id=outer.shell_id,
+                cavity_shell_ids=(),
+            )
+            temporary_system = CandidateBlockSystem(
+                arrangement=arrangement,
+                shells=(outer,),
+                blocks=(temporary_block,),
+                model_revision=working.model_revision,
+            )
             contained_ids: list[ShellId] = []
             for inner in normalized_shells:
+                if context is not None and context.cancellation.is_cancelled:
+                    return OperationResult.stop(
+                        OperationStatus.CANCELLED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="CANCELLED",
+                                severity=Severity.WARNING,
+                                stage="reconstruction.shell_grouping",
+                                message="Shell grouping cancelled",
+                            ),
+                        ),
+                    )
                 if inner.shell_id == outer.shell_id:
                     continue
-                if signed_volume[inner.shell_id] <= 0.0:
-                    continue
-                outer_faces = {
-                    int(face_use.face_id)
-                    for face_use in outer.face_uses
-                }
                 inner_faces = {
                     int(face_use.face_id)
                     for face_use in inner.face_uses
-                }
-                outer_orientations = {
-                    int(face_use.face_id): face_use.orientation
-                    for face_use in outer.face_uses
                 }
                 inner_orientations = {
                     int(face_use.face_id): face_use.orientation
@@ -446,23 +520,46 @@ class ShellGrouper:
                     )
                 ):
                     continue
-                temporary_block = BlockCandidate(
-                    block_id=0,
-                    outer_shell_id=outer.shell_id,
-                    cavity_shell_ids=(),
-                )
-                temporary_system = CandidateBlockSystem(
-                    arrangement=arrangement,
-                    shells=(outer,),
-                    blocks=(temporary_block,),
-                    model_revision=working.model_revision,
-                )
+                if (
+                    abs(signed_volume[inner.shell_id])
+                    >= abs(signed_volume[outer.shell_id]) - epsilon_volume
+                ):
+                    continue
                 location = self.backend.point_in_block(
                     interior_points[inner.shell_id],
                     temporary_block,
                     temporary_system,
                 )
-                if location.is_success and location.value == 1:
+                if not location.is_success:
+                    return OperationResult.stop(
+                        location.status,
+                        diagnostics=location.diagnostics,
+                    )
+                if location.value is None:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="reconstruction.shell_grouping",
+                                message="point_in_block returned success without value",
+                            ),
+                        ),
+                    )
+                if location.value == 0:
+                    return OperationResult.stop(
+                        OperationStatus.UNSUPPORTED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="UNSUPPORTED_MULTIPLE_SHELLS",
+                                severity=Severity.WARNING,
+                                stage="reconstruction.shell_grouping",
+                                message="Ambiguous boundary contact between nested shells in P0",
+                            ),
+                        ),
+                    )
+                if location.value == 1:
                     contained_ids.append(inner.shell_id)
             contained[outer.shell_id] = tuple(sorted(contained_ids))
 

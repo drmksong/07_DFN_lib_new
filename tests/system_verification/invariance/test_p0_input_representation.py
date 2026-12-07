@@ -18,6 +18,8 @@ from tests.fixtures.builders import (
     system_config,
 )
 
+pytestmark = [pytest.mark.system_verification, pytest.mark.p0]
+
 
 def _partition_signature(result, config) -> tuple:
     require_approved(result)

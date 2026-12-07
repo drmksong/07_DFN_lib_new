@@ -1,5 +1,7 @@
 """Topology checks."""
 
+from collections import deque
+
 from rockblocks.domain.blocks import CandidateBlockSystem
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import CheckStatus, Severity
@@ -10,7 +12,38 @@ from rockblocks.domain.verification import CheckResult
 def check_edge_reversals(
     network: EdgeNetwork,
 ) -> CheckResult:
-    edge_by_id = {edge.edge_id: edge for edge in network.edges}
+    edge_by_id = {}
+    for edge in network.edges:
+        if edge.edge_id in edge_by_id:
+            return CheckResult(
+                check_id="topology.edge_reversals",
+                status=CheckStatus.FAIL,
+                method="edge identifier uniqueness",
+                diagnostics=(
+                    Diagnostic(
+                        code="INVALID_EDGE_INCIDENCE",
+                        severity=Severity.ERROR,
+                        stage="verification.topology_checks",
+                        message=f"Duplicate EdgeId {int(edge.edge_id)} in network",
+                    ),
+                ),
+            )
+        if edge.start_vertex_id == edge.end_vertex_id or edge.edge_id == edge.reverse_edge_id:
+            return CheckResult(
+                check_id="topology.edge_reversals",
+                status=CheckStatus.FAIL,
+                method="edge endpoint and reverse non-identity check",
+                diagnostics=(
+                    Diagnostic(
+                        code="INVALID_EDGE_INCIDENCE",
+                        severity=Severity.ERROR,
+                        stage="verification.topology_checks",
+                        message="DirectedEdge has identical endpoints or self-reverse reference",
+                    ),
+                ),
+            )
+        edge_by_id[edge.edge_id] = edge
+
     for edge in network.edges:
         reverse = edge_by_id.get(edge.reverse_edge_id)
         if (
@@ -35,13 +68,37 @@ def check_edge_reversals(
     return CheckResult(
         check_id="topology.edge_reversals",
         status=CheckStatus.PASS,
-        method="all directed edges have exact reverse pairs",
+        method="all directed edges have valid distinct endpoints and exact reverse pairs",
     )
 
 
 def check_shell_closure(
     system: CandidateBlockSystem,
 ) -> CheckResult:
+    reversals = check_edge_reversals(system.arrangement.network)
+    if reversals.status != CheckStatus.PASS:
+        return CheckResult(
+            check_id="topology.shell_closure",
+            status=CheckStatus.FAIL,
+            method="edge reversal prerequisite",
+            diagnostics=reversals.diagnostics,
+        )
+
+    if not system.shells:
+        return CheckResult(
+            check_id="topology.shell_closure",
+            status=CheckStatus.FAIL,
+            method="non-empty shell presence",
+            diagnostics=(
+                Diagnostic(
+                    code="NONMANIFOLD_BOUNDARY",
+                    severity=Severity.ERROR,
+                    stage="verification.topology_checks",
+                    message="Candidate block system contains no shells",
+                ),
+            ),
+        )
+
     edge_by_id = {
         edge.edge_id: edge
         for edge in system.arrangement.network.edges
@@ -51,9 +108,41 @@ def check_shell_closure(
         for face in system.arrangement.faces
     }
     for shell in system.shells:
+        if not shell.face_uses:
+            return CheckResult(
+                check_id="topology.shell_closure",
+                status=CheckStatus.FAIL,
+                method="non-empty shell face uses",
+                diagnostics=(
+                    Diagnostic(
+                        code="NONMANIFOLD_BOUNDARY",
+                        severity=Severity.ERROR,
+                        stage="verification.topology_checks",
+                        message=f"Shell {int(shell.shell_id)} has no face uses",
+                    ),
+                ),
+            )
+
+        seen_face_ids = set()
         uses: dict[int, int] = {}
         balances: dict[int, int] = {}
         for face_use in shell.face_uses:
+            if face_use.face_id in seen_face_ids:
+                return CheckResult(
+                    check_id="topology.shell_closure",
+                    status=CheckStatus.FAIL,
+                    method="duplicate face use in shell check",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.topology_checks",
+                            message="Shell uses the same face more than once",
+                        ),
+                    ),
+                )
+            seen_face_ids.add(face_use.face_id)
+
             face = face_by_id.get(face_use.face_id)
             if face is None:
                 return CheckResult(
@@ -69,17 +158,57 @@ def check_shell_closure(
                         ),
                     ),
                 )
+            if face.inner_loops:
+                return CheckResult(
+                    check_id="topology.shell_closure",
+                    status=CheckStatus.INDETERMINATE,
+                    method="P0 no-holes shell face check",
+                    diagnostics=(
+                        Diagnostic(
+                            code="UNSUPPORTED_GEOMETRY",
+                            severity=Severity.WARNING,
+                            stage="verification.topology_checks",
+                            message="Faces with inner hole loops are outside P0",
+                        ),
+                    ),
+                )
+            if len(face.outer_loop.edge_ids) < 3:
+                return CheckResult(
+                    check_id="topology.shell_closure",
+                    status=CheckStatus.FAIL,
+                    method="shell face edge count check",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.topology_checks",
+                            message="Shell face has fewer than three outer edges",
+                        ),
+                    ),
+                )
             for edge_id in face.outer_loop.edge_ids:
                 edge = edge_by_id.get(edge_id)
                 if edge is None:
-                    continue
+                    return CheckResult(
+                        check_id="topology.shell_closure",
+                        status=CheckStatus.FAIL,
+                        method="shell edge references",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.topology_checks",
+                                message=f"Shell face references unknown EdgeId {int(edge_id)}",
+                            ),
+                        ),
+                    )
                 base_id = min(int(edge_id), int(edge.reverse_edge_id))
                 sign = face_use.orientation
                 if int(edge_id) != base_id:
                     sign = -sign
                 uses[base_id] = uses.get(base_id, 0) + 1
                 balances[base_id] = balances.get(base_id, 0) + sign
-        if any(count != 2 for count in uses.values()) or any(
+        if not uses or any(count != 2 for count in uses.values()) or any(
             balance != 0 for balance in balances.values()
         ):
             return CheckResult(
@@ -109,7 +238,7 @@ def check_vertex_neighborhoods(
     if closure.status != CheckStatus.PASS:
         return CheckResult(
             check_id="topology.vertex_neighborhoods",
-            status=CheckStatus.FAIL,
+            status=closure.status,
             method="shell closure prerequisite",
             diagnostics=closure.diagnostics,
         )
@@ -122,76 +251,85 @@ def check_vertex_neighborhoods(
         for face in system.arrangement.faces
     }
     for shell in system.shells:
-        incident: dict[int, set[int]] = {}
+        # vertex_id -> undirected incident edge pair -> list[face_index]
+        vertex_edge_faces: dict[int, dict[tuple[int, int], list[int]]] = {}
+        vertex_faces: dict[int, set[int]] = {}
         for face_index, face_use in enumerate(shell.face_uses):
-            face = face_by_id.get(face_use.face_id)
-            if face is None:
-                continue
+            face = face_by_id[face_use.face_id]
             for edge_id in face.outer_loop.edge_ids:
-                edge = edge_by_id.get(edge_id)
-                if edge is None:
-                    continue
-                incident.setdefault(
-                    int(edge.start_vertex_id),
-                    set(),
-                ).add(face_index)
-                incident.setdefault(
-                    int(edge.end_vertex_id),
-                    set(),
-                ).add(face_index)
-        for vertex_id, face_indices in incident.items():
-            link: dict[int, set[int]] = {
-                face_index: set()
+                edge = edge_by_id[edge_id]
+                u = int(edge.start_vertex_id)
+                v = int(edge.end_vertex_id)
+                pair = (u, v) if u < v else (v, u)
+                for vertex_id in (u, v):
+                    vertex_faces.setdefault(vertex_id, set()).add(face_index)
+                    vertex_edge_faces.setdefault(vertex_id, {}).setdefault(
+                        pair,
+                        [],
+                    ).append(face_index)
+
+        for vertex_id, face_indices in vertex_faces.items():
+            link: dict[int, list[int]] = {
+                face_index: []
                 for face_index in face_indices
             }
-            ordered = sorted(face_indices)
-            for offset, first_index in enumerate(ordered):
-                first_edges = set(
-                    face_by_id[
-                        shell.face_uses[first_index].face_id
-                    ].outer_loop.edge_ids
-                )
-                for second_index in ordered[offset + 1 :]:
-                    second_edges = set(
-                        face_by_id[
-                            shell.face_uses[second_index].face_id
-                        ].outer_loop.edge_ids
+            for f_indices in vertex_edge_faces[vertex_id].values():
+                if len(f_indices) != 2 or f_indices[0] == f_indices[1]:
+                    return CheckResult(
+                        check_id="topology.vertex_neighborhoods",
+                        status=CheckStatus.FAIL,
+                        method="vertex incident edge manifoldness",
+                        diagnostics=(
+                            Diagnostic(
+                                code="NONMANIFOLD_BOUNDARY",
+                                severity=Severity.ERROR,
+                                stage="verification.topology_checks",
+                                message=f"Vertex {vertex_id} has non-manifold incident edge",
+                            ),
+                        ),
                     )
-                    first_pairs = {
-                        frozenset(
-                            (
-                                int(edge_by_id[edge_id].start_vertex_id),
-                                int(edge_by_id[edge_id].end_vertex_id),
-                            )
-                        )
-                        for edge_id in first_edges
-                    }
-                    second_pairs = {
-                        frozenset(
-                            (
-                                int(edge_by_id[edge_id].start_vertex_id),
-                                int(edge_by_id[edge_id].end_vertex_id),
-                            )
-                        )
-                        for edge_id in second_edges
-                    }
-                    if first_pairs & second_pairs:
-                        link[first_index].add(second_index)
-                        link[second_index].add(first_index)
-            if not link or any(len(neighbours) != 2 for neighbours in link.values()):
+                link[f_indices[0]].append(f_indices[1])
+                link[f_indices[1]].append(f_indices[0])
+
+            if len(link) < 3 or any(len(nbrs) != 2 for nbrs in link.values()):
                 return CheckResult(
                     check_id="topology.vertex_neighborhoods",
                     status=CheckStatus.FAIL,
-                    method="face-link cycle at shell vertices",
+                    method="face-link 2-regular cycle at shell vertices",
                     diagnostics=(
                         Diagnostic(
                             code="NONMANIFOLD_BOUNDARY",
                             severity=Severity.ERROR,
                             stage="verification.topology_checks",
-                            message=f"Vertex {vertex_id} does not have a single face cycle",
+                            message=f"Vertex {vertex_id} does not form a 2-regular face cycle",
                         ),
                     ),
                 )
+
+            start = min(link)
+            visited: set[int] = {start}
+            queue: deque[int] = deque((start,))
+            while queue:
+                curr = queue.popleft()
+                for nbr in link[curr]:
+                    if nbr not in visited:
+                        visited.add(nbr)
+                        queue.append(nbr)
+            if len(visited) != len(link):
+                return CheckResult(
+                    check_id="topology.vertex_neighborhoods",
+                    status=CheckStatus.FAIL,
+                    method="connected single-cycle BFS at shell vertices",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.topology_checks",
+                            message=f"Vertex {vertex_id} has disconnected face-link cycles (pinch vertex)",
+                        ),
+                    ),
+                )
+
     return CheckResult(
         check_id="topology.vertex_neighborhoods",
         status=CheckStatus.PASS,

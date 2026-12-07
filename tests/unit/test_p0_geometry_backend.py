@@ -4,6 +4,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+pytestmark = [pytest.mark.unit, pytest.mark.p0]
+
 from rockblocks.domain.blocks import (
     BlockCandidate,
     CandidateBlockSystem,
@@ -36,6 +38,7 @@ from rockblocks.domain.topology import (
     VertexTable,
 )
 from rockblocks.domain.working import CuttingSurface
+from rockblocks.geometry.backend.native_backend import NativeGeometryBackend
 from rockblocks.geometry.backend.python_backend import PythonGeometryBackend
 from rockblocks.geometry.backend.registry import create_geometry_backend
 from rockblocks.domain.working import WorkingModel
@@ -352,9 +355,9 @@ def test_surface_pair_nonparallel_intersection() -> None:
         np.array([0.0, 0.5, 0.0]),
         np.array(
             [
-                [1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0],
                 [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
             ]
         ),
         np.array(
@@ -491,9 +494,9 @@ def test_intersect_traces_returns_event() -> None:
                 np.array([0.0, 0.0, 0.0]),
                 np.array(
                     [
-                        [1.0, 0.0, 0.0],
-                        [0.0, 0.0, 1.0],
                         [0.0, 1.0, 0.0],
+                        [0.0, 0.0, 1.0],
+                        [1.0, 0.0, 0.0],
                     ]
                 ),
                 np.array(
@@ -539,7 +542,17 @@ def test_intersect_traces_returns_event() -> None:
     )
     assert network.status == OperationStatus.SUCCESS
     assert network.value is not None
-    assert len(network.value.events) == 1
+    assert len(network.value.events) == 5
+    crossing_events = [
+        ev for ev in network.value.events if len(ev.incident_trace_ids) == 2
+    ]
+    assert len(crossing_events) == 1
+    assert crossing_events[0].incident_surface_ids == (
+        SurfaceId(9),
+        SurfaceId(1),
+        SurfaceId(2),
+    )
+    assert crossing_events[0].incident_trace_ids == (TraceId(0), TraceId(1))
 
 
 def test_intersect_traces_uses_robust_separation_before_angle_uncertainty() -> None:
@@ -882,9 +895,9 @@ def test_surface_intersection_service_and_trace_network() -> None:
         np.array([0.0, 0.5, 0.0]),
         np.array(
             [
-                [1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0],
                 [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
             ]
         ),
         np.array(
@@ -916,3 +929,457 @@ def test_surface_intersection_service_and_trace_network() -> None:
     assert network.value is not None
     assert network.value.model_revision == "test"
     assert intersections.value.traces[0].trace_id == TraceId(0)
+
+
+def _rotation_z(angle_deg: float) -> np.ndarray:
+    rad = math.radians(angle_deg)
+    c, s = math.cos(rad), math.sin(rad)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def _rotation_x(angle_deg: float) -> np.ndarray:
+    rad = math.radians(angle_deg)
+    c, s = math.cos(rad), math.sin(rad)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+
+
+def _make_l_prism_system() -> CandidateBlockSystem:
+    base_pts = [
+        (0.0, 0.0),
+        (2.0, 0.0),
+        (2.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 2.0),
+        (0.0, 2.0),
+    ]
+    coords = [np.array([x, y, 0.0]) for x, y in base_pts] + [
+        np.array([x, y, 1.0]) for x, y in base_pts
+    ]
+    vertices = tuple(
+        Vertex(VertexId(i), pt, (), ()) for i, pt in enumerate(coords)
+    )
+    face_vertex_loops = [
+        [0, 5, 4, 3, 2, 1],
+        [7, 8, 9, 10, 11, 6],
+    ]
+    for i in range(6):
+        j = (i + 1) % 6
+        face_vertex_loops.append([i, j, j + 6, i + 6])
+
+    directed_edges: list[DirectedEdge] = []
+    pair_to_edge: dict[tuple[int, int], EdgeId] = {}
+    next_eid = 0
+    for loop in face_vertex_loops:
+        for k in range(len(loop)):
+            a = loop[k]
+            b = loop[(k + 1) % len(loop)]
+            if (a, b) in pair_to_edge:
+                continue
+            fwd = EdgeId(next_eid)
+            rev = EdgeId(next_eid + 1)
+            next_eid += 2
+            pair_to_edge[(a, b)] = fwd
+            pair_to_edge[(b, a)] = rev
+            directed_edges.append(DirectedEdge(fwd, VertexId(a), VertexId(b), rev, ()))
+            directed_edges.append(DirectedEdge(rev, VertexId(b), VertexId(a), fwd, ()))
+
+    source = SourceReference(source_ids=())
+    faces = tuple(
+        FacePatch(
+            face_id=FaceId(f_idx),
+            support_surface_ids=(),
+            outer_loop=EdgeLoop(
+                tuple(
+                    pair_to_edge[(loop[k], loop[(k + 1) % len(loop)])]
+                    for k in range(len(loop))
+                )
+            ),
+            inner_loops=(),
+            source=source,
+        )
+        for f_idx, loop in enumerate(face_vertex_loops)
+    )
+    arrangement = FaceArrangement(
+        network=EdgeNetwork(
+            vertices=VertexTable(vertices=vertices, model_revision="l-prism"),
+            edges=tuple(directed_edges),
+            trace_edge_ids={},
+            model_revision="l-prism",
+        ),
+        faces=faces,
+        model_revision="l-prism",
+    )
+    shell = Shell(
+        shell_id=ShellId(0),
+        face_uses=tuple(
+            FaceUse(FaceUseId(i), FaceId(i), 1) for i in range(len(faces))
+        ),
+    )
+    return CandidateBlockSystem(
+        arrangement=arrangement,
+        shells=(shell,),
+        blocks=(BlockCandidate(BlockId(0), ShellId(0), ()),),
+        model_revision="l-prism",
+    )
+
+
+def test_ut_geo_001_to_003_and_006_007_surface_pair_intersections() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    square = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]])
+
+    # UT-GEO-002: y=2 and z=3 -> (t, 2, 3), z=0 unusable
+    y_eq_2 = make_cutting_surface(
+        SurfaceId(1),
+        np.array([0.0, 2.0, 0.0]),
+        np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]).T
+        if False
+        else np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),
+        np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 4.0], [0.0, 4.0]]),
+    )
+    z_eq_3 = make_cutting_surface(
+        SurfaceId(2),
+        np.array([0.0, 0.0, 3.0]),
+        np.eye(3),
+        np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 3.0], [0.0, 3.0]]),
+    )
+    res_002 = backend.intersect_surface_pair(y_eq_2, z_eq_3, model_revision="t")
+    assert res_002.is_success and res_002.value is not None
+    assert len(res_002.value.traces) == 1
+    tr2 = res_002.value.traces[0]
+    np.testing.assert_allclose(tr2.start_xyz[1:], [2.0, 3.0], atol=1e-10)
+    np.testing.assert_allclose(tr2.end_xyz[1:], [2.0, 3.0], atol=1e-10)
+
+    # UT-GEO-003: x=1 and z=0 -> intersection line lies in z=0
+    x_eq_1 = make_cutting_surface(
+        SurfaceId(3),
+        np.array([1.0, 0.0, -1.0]),
+        np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        square,
+    )
+    z_eq_0 = make_cutting_surface(
+        SurfaceId(4),
+        np.array([0.0, 0.0, 0.0]),
+        np.eye(3),
+        square,
+    )
+    res_003 = backend.intersect_surface_pair(x_eq_1, z_eq_0, model_revision="t")
+    assert res_003.is_success and res_003.value is not None
+    assert len(res_003.value.traces) == 1
+    tr3 = res_003.value.traces[0]
+    np.testing.assert_allclose(
+        sorted([tr3.start_xyz.tolist(), tr3.end_xyz.tolist()]),
+        [[1.0, 0.0, 0.0], [1.0, 2.0, 0.0]],
+        atol=1e-10,
+    )
+
+    # UT-GEO-004: parallel disjoint via intersect_surface_pair & opposite normals
+    z_eq_1_flipped = make_cutting_surface(
+        SurfaceId(5),
+        np.array([0.0, 0.0, 1.0]),
+        np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
+        square,
+    )
+    res_004 = backend.intersect_surface_pair(z_eq_0, z_eq_1_flipped, model_revision="t")
+    assert res_004.is_success and res_004.value is not None
+    assert not res_004.value.traces and not res_004.value.point_contacts
+
+    # UT-GEO-006: non-parallel planes whose finite polygons do not intersect
+    far_x = make_cutting_surface(
+        SurfaceId(6),
+        np.array([1.0, 10.0, -1.0]),
+        np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        square,
+    )
+    res_006 = backend.intersect_surface_pair(far_x, z_eq_0, model_revision="t")
+    assert res_006.is_success and res_006.value is not None
+    assert not res_006.value.traces and not res_006.value.point_contacts
+
+    # UT-GEO-007: single-point corner contact (including rotated) -> PointContact
+    rot = _rotation_x(20.0) @ _rotation_z(30.0)
+    corner_a = make_cutting_surface(
+        SurfaceId(7),
+        rot @ np.array([0.0, 0.0, 0.0]),
+        rot @ np.eye(3),
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    corner_b = make_cutting_surface(
+        SurfaceId(8),
+        rot @ np.array([1.0, 1.0, 0.0]),
+        rot @ np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    res_007 = backend.intersect_surface_pair(corner_a, corner_b, model_revision="t")
+    assert res_007.is_success and res_007.value is not None
+    assert not res_007.value.traces
+    assert len(res_007.value.point_contacts) == 1
+    np.testing.assert_allclose(
+        res_007.value.point_contacts[0].xyz,
+        rot @ np.array([1.0, 1.0, 0.0]),
+        atol=1e-10,
+    )
+
+
+def test_ut_geo_005_coplanar_cross_edge_vertex_and_gray_zone() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    eye = np.eye(3)
+    origin = np.zeros(3)
+
+    # Cross overlap (+): segments intersect even though no vertex is inside the other
+    horiz = make_cutting_surface(
+        SurfaceId(1),
+        origin,
+        eye,
+        np.array([[-1.0, -0.1], [1.0, -0.1], [1.0, 0.1], [-1.0, 0.1]]),
+    )
+    vert = make_cutting_surface(
+        SurfaceId(2),
+        origin,
+        eye,
+        np.array([[-0.1, -1.0], [0.1, -1.0], [0.1, 1.0], [-0.1, 1.0]]),
+    )
+    cross_res = backend.intersect_surface_pair(horiz, vert, model_revision="t")
+    assert cross_res.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_COPLANAR_OVERLAP" for d in cross_res.diagnostics)
+
+    # Case B: edge touch
+    left = make_cutting_surface(
+        SurfaceId(3),
+        origin,
+        eye,
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 0.5], [0.0, 0.5]]),
+    )
+    right = make_cutting_surface(
+        SurfaceId(4),
+        origin,
+        eye,
+        np.array([[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    edge_touch = backend.intersect_surface_pair(left, right, model_revision="t")
+    assert edge_touch.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_COPLANAR_OVERLAP" for d in edge_touch.diagnostics)
+
+    # Case C: vertex touch
+    box_a = make_cutting_surface(
+        SurfaceId(5),
+        origin,
+        eye,
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    box_b = make_cutting_surface(
+        SurfaceId(6),
+        origin,
+        eye,
+        np.array([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]),
+    )
+    vertex_touch = backend.intersect_surface_pair(box_a, box_b, model_revision="t")
+    assert vertex_touch.status == OperationStatus.UNSUPPORTED
+    assert any(d.code == "UNSUPPORTED_COPLANAR_OVERLAP" for d in vertex_touch.diagnostics)
+
+    # Gray Zone separation: 5 * epsilon
+    eps = tolerances().position_residual_m
+    box_gray = make_cutting_surface(
+        SurfaceId(7),
+        origin,
+        eye,
+        np.array([[0.0, 0.5 + 5.0 * eps], [1.0, 0.5 + 5.0 * eps], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    gray_res = backend.intersect_surface_pair(left, box_gray, model_revision="t")
+    assert gray_res.status == OperationStatus.UNCERTAIN
+    assert any(d.code == "UNCERTAIN_GEOMETRIC_PREDICATE" for d in gray_res.diagnostics)
+
+
+def test_ut_geo_009_three_planes_degenerate_and_parallel_incompatible() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    # Three planes sharing the z-axis -> UNSUPPORTED
+    shared_line = backend.solve_three_planes(
+        (
+            Plane(np.zeros(3), np.array([1.0, 0.0, 0.0])),
+            Plane(np.zeros(3), np.array([0.0, 1.0, 0.0])),
+            Plane(
+                np.zeros(3),
+                np.array([1.0 / math.sqrt(2.0), 1.0 / math.sqrt(2.0), 0.0]),
+            ),
+        )
+    )
+    assert shared_line.status == OperationStatus.UNSUPPORTED
+
+    # Tiny tilt (5e-13 rad) separated by 1.0 m -> incompatible -> FAILED (not UNSUPPORTED)
+    phi = 5e-13
+    incompatible = backend.solve_three_planes(
+        (
+            Plane(np.zeros(3), np.array([1.0, 0.0, 0.0])),
+            Plane(
+                np.array([1.0, 0.0, 0.0]),
+                np.array([math.cos(phi), math.sin(phi), 0.0]),
+            ),
+            Plane(np.zeros(3), np.array([0.0, 0.0, 1.0])),
+        )
+    )
+    assert incompatible.status == OperationStatus.FAILED
+
+
+def test_ut_geo_010_and_011_block_surface_gray_zones_and_scale() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    eps = tolerances().position_residual_m
+    cube = make_cube_candidate_system()
+
+    # UT-GEO-010: cube edge & vertex -> 0
+    assert backend.point_in_block(np.array([0.0, 0.0, 0.5]), cube.blocks[0], cube).value == 0
+    assert backend.point_in_block(np.array([0.0, 0.0, 0.0]), cube.blocks[0], cube).value == 0
+
+    # UT-GEO-010: concave L-shaped single shell -> external notch point = -1, interior = +1
+    l_prism = _make_l_prism_system()
+    ext_pt = backend.point_in_block(np.array([1.4, 1.4, 1.0]), l_prism.blocks[0], l_prism)
+    int_pt = backend.point_in_block(np.array([0.5, 1.5, 0.5]), l_prism.blocks[0], l_prism)
+    assert ext_pt.status == OperationStatus.SUCCESS and ext_pt.value == -1
+    assert int_pt.status == OperationStatus.SUCCESS and int_pt.value == 1
+
+    # UT-GEO-010: defective open shell -> UNCERTAIN
+    open_shell = Shell(cube.shells[0].shell_id, cube.shells[0].face_uses[:-1])
+    open_sys = replace(cube, shells=(open_shell,))
+    open_res = backend.point_in_block(np.array([0.5, 0.5, 0.5]), open_sys.blocks[0], open_sys)
+    assert open_res.status == OperationStatus.UNCERTAIN
+
+    # P2-04: scale=1e-3 block face boundary & Gray Zone (determinant ~ 1e-13 < 1e-12)
+    small_vertices = tuple(
+        replace(v, xyz=v.xyz * 1e-3)
+        for v in cube.arrangement.network.vertices.vertices
+    )
+    small_sys = replace(
+        cube,
+        arrangement=replace(
+            cube.arrangement,
+            network=replace(
+                cube.arrangement.network,
+                vertices=replace(cube.arrangement.network.vertices, vertices=small_vertices),
+            ),
+        ),
+    )
+    small_face = backend.point_in_block(np.array([5e-4, 5e-4, 0.0]), small_sys.blocks[0], small_sys)
+    small_gray = backend.point_in_block(np.array([5e-4, 5e-4, 5.0 * eps]), small_sys.blocks[0], small_sys)
+    assert small_face.status == OperationStatus.SUCCESS and small_face.value == 0
+    assert small_gray.status == OperationStatus.UNCERTAIN
+
+    # UT-GEO-011 Case 2 (parallel separation 5*eps) & Case 4 (rotated parallel z=0, z=1)
+    case2 = backend.classify_planes(
+        Plane(np.zeros(3), np.array([0.0, 0.0, 1.0])),
+        Plane(np.array([0.0, 0.0, 5.0 * eps]), np.array([0.0, 0.0, 1.0])),
+    )
+    assert case2.status == OperationStatus.UNCERTAIN
+    assert any(d.code == "UNCERTAIN_GEOMETRIC_PREDICATE" for d in case2.diagnostics)
+
+    rot = _rotation_x(20.0) @ _rotation_z(30.0)
+    case4 = backend.classify_planes(
+        Plane(rot @ np.zeros(3), rot @ np.array([0.0, 0.0, 1.0])),
+        Plane(rot @ np.array([0.0, 0.0, 1.0]), rot @ np.array([0.0, 0.0, 1.0])),
+    )
+    assert case4.status == OperationStatus.SUCCESS and case4.value == PlaneRelation.PARALLEL_DISJOINT
+
+    # UT-GEO-011 Case 5a & 5b
+    unit_sq = make_polygon(
+        np.zeros(3),
+        np.eye(3),
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+    )
+    surf_plane_gz = backend.point_in_surface(np.array([0.5, 0.5, 5.0 * eps]), unit_sq)
+    surf_edge_gz = backend.point_in_surface(np.array([-5.0 * eps, 0.5, 0.0]), unit_sq)
+    blk_gz = backend.point_in_block(np.array([0.5, 0.5, 5.0 * eps]), cube.blocks[0], cube)
+    assert surf_plane_gz.status == OperationStatus.UNCERTAIN
+    assert surf_edge_gz.status == OperationStatus.UNCERTAIN
+    assert blk_gz.status == OperationStatus.UNCERTAIN
+
+
+def test_intersect_traces_physical_scale_and_3d_residuals() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    eps = tolerances().position_residual_m
+    support = make_cutting_surface(
+        SurfaceId(9),
+        np.zeros(3),
+        np.eye(3),
+        np.array([[-10.0, -10.0], [1200.0, -10.0], [1200.0, 10.0], [-10.0, 10.0]]),
+    )
+    # 100m collinear traces overlapping by 5e-9 m (> 10*eps) -> UNSUPPORTED
+    t1 = IntersectionTrace(TraceId(0), np.array([0.0, 0.0, 0.0]), np.array([100.0, 0.0, 0.0]), (SurfaceId(9), SurfaceId(1)))
+    t2 = IntersectionTrace(TraceId(1), np.array([100.0 - 5e-9, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), (SurfaceId(9), SurfaceId(2)))
+    assert backend.intersect_traces(t1, t2, support).status == OperationStatus.UNSUPPORTED
+
+    # 100m collinear traces separated by 5e-9 m (> 10*eps) -> empty SUCCESS
+    t3 = IntersectionTrace(TraceId(2), np.array([100.0 + 5e-9, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), (SurfaceId(9), SurfaceId(2)))
+    res_sep = backend.intersect_traces(t1, t3, support)
+    assert res_sep.status == OperationStatus.SUCCESS and res_sep.value == ()
+
+    # 100m collinear traces separated by 5*eps -> UNCERTAIN
+    t4 = IntersectionTrace(TraceId(3), np.array([100.0 + 5.0 * eps, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), (SurfaceId(9), SurfaceId(2)))
+    assert backend.intersect_traces(t1, t4, support).status == OperationStatus.UNCERTAIN
+
+    # 1000m non-parallel trace overshooting by 5e-8 m -> empty SUCCESS
+    long_a = IntersectionTrace(TraceId(4), np.array([0.0, 0.0, 0.0]), np.array([1000.0, 0.0, 0.0]), (SurfaceId(9), SurfaceId(1)))
+    long_b = IntersectionTrace(TraceId(5), np.array([1000.0 + 5e-8, -1.0, 0.0]), np.array([1000.0 + 5e-8, 1.0, 0.0]), (SurfaceId(9), SurfaceId(2)))
+    res_over = backend.intersect_traces(long_a, long_b, support)
+    assert res_over.status == OperationStatus.SUCCESS and res_over.value == ()
+
+    # Skew 3D trace floating off support plane -> UNCERTAIN
+    skew_b = IntersectionTrace(TraceId(6), np.array([0.5, -1.0, 1.0]), np.array([0.5, 1.0, 1.0]), (SurfaceId(9), SurfaceId(2)))
+    assert backend.intersect_traces(t1, skew_b, support).status == OperationStatus.UNCERTAIN
+
+
+def test_measure_shell_signed_volume_and_unsupported_holes_cavities() -> None:
+    backend = PythonGeometryBackend(tolerances())
+    cube = make_cube_candidate_system()
+    measure = backend.measure_shell(cube.shells[0], cube.arrangement)
+    assert measure.is_success and measure.value is not None
+    assert measure.value.unit == "m^3"
+    assert measure.value.method == "float64_ear_clipping_signed_tetrahedra"
+    assert measure.value.estimated_abs_error is None
+    np.testing.assert_allclose(measure.value.value, 1.0, atol=1e-12)
+
+    inverted_shell = Shell(
+        cube.shells[0].shell_id,
+        tuple(replace(fu, orientation=-fu.orientation) for fu in cube.shells[0].face_uses),
+    )
+    inv_measure = backend.measure_shell(inverted_shell, cube.arrangement)
+    assert inv_measure.is_success and inv_measure.value is not None
+    np.testing.assert_allclose(inv_measure.value.value, -1.0, atol=1e-12)
+
+    cavity_block = replace(cube.blocks[0], cavity_shell_ids=(ShellId(99),))
+    assert backend.point_in_block(np.array([0.5, 0.5, 0.5]), cavity_block, cube).status == OperationStatus.UNSUPPORTED
+
+
+def test_ut_spa_001_to_003_and_native_unknown_backend() -> None:
+    index = BoundingBoxIndex()
+    s1 = make_cutting_surface(SurfaceId(1), np.zeros(3), np.eye(3), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]))
+    s2 = make_cutting_surface(SurfaceId(2), np.array([1.0, 0.0, 0.0]), np.eye(3), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]))
+    s3 = make_cutting_surface(SurfaceId(3), np.array([5.0, 0.0, 0.0]), np.eye(3), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]))
+    pairs = index.candidate_surface_pairs((s1, s2, s3), expansion_m=0.0)
+    assert pairs == ((SurfaceId(1), SurfaceId(2)),)
+
+    native = NativeGeometryBackend(tolerances())
+    assert native.name == "native"
+    assert native.classify_planes(Plane(np.zeros(3), np.array([0.0, 0.0, 1.0])), Plane(np.zeros(3), np.array([1.0, 0.0, 0.0]))).status == OperationStatus.UNSUPPORTED
+
+    bad_cfg = RunConfig(
+        geometry_backend="unknown",
+        requested_capabilities=P0_CAPABILITIES_FOR_TEST,
+        tolerances=tolerances(),
+        normalization_policy=NormalizationPolicy("p0", False, False, False, True),
+        repair_policy=RepairPolicy("p0", False, 0, 0.0, ()),
+        verification_profile=VerificationProfile("p0", ("system.coverage",), 100),
+        save_checkpoints=False,
+        maximum_trace_steps=100,
+    )
+    bad_backend = create_geometry_backend(bad_cfg)
+    assert bad_backend.status == OperationStatus.FAILED
+    assert any(d.code == "INVALID_CONFIGURATION" for d in bad_backend.diagnostics)
+
+
+P0_CAPABILITIES_FOR_TEST = Capabilities(
+    analytic_discs=False,
+    concave_polygons=False,
+    coplanar_overlaps=False,
+    multi_surface_vertices=False,
+    multi_surface_edges=False,
+    faces_with_holes=False,
+    multiple_shells=False,
+    nonmanifold_contacts=False,
+    excavation=False,
+)

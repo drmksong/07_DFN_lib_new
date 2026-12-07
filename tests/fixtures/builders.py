@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from rockblocks.application.config import RunConfig, ToleranceConfig
+from rockblocks.application.config import Capabilities, RunConfig, ToleranceConfig
 from rockblocks.domain.geometry import LocalFrame, PolygonRegion
 from rockblocks.domain.ids import SourceId
 from rockblocks.domain.source import (
@@ -14,7 +14,8 @@ from rockblocks.domain.source import (
     SourceSolid,
 )
 from rockblocks.domain.verification import VerificationProfile
-from tests.unit.test_p0_common_contracts import p0_config
+from rockblocks.normalization.policy import NormalizationPolicy
+from rockblocks.repair.policy import RepairPolicy
 
 
 P0_REQUIRED_CHECK_IDS = (
@@ -32,6 +33,57 @@ P0_REQUIRED_CHECK_IDS = (
     "system.volume_balance",
     "system.interface_consistency",
 )
+
+
+def p0_config() -> RunConfig:
+    return RunConfig(
+        geometry_backend="python",
+        requested_capabilities=Capabilities(
+            analytic_discs=False,
+            concave_polygons=False,
+            coplanar_overlaps=False,
+            multi_surface_vertices=False,
+            multi_surface_edges=False,
+            faces_with_holes=False,
+            multiple_shells=False,
+            nonmanifold_contacts=False,
+            excavation=False,
+        ),
+        tolerances=ToleranceConfig(
+            position_residual_m=1e-10,
+            angle_rad=1e-10,
+            degenerate_area_m2=1e-14,
+            degenerate_volume_m3=1e-14,
+            snap_limit_m=1e-6,
+            volume_comparison_abs_m3=1e-10,
+            volume_comparison_rel=1e-9,
+        ),
+        normalization_policy=NormalizationPolicy(
+            policy_id="p0-input-preservation",
+            allow_coordinate_changes=False,
+            allow_vertex_snapping=False,
+            allow_coplanar_consolidation=False,
+            require_source_compatibility=True,
+        ),
+        repair_policy=RepairPolicy(
+            policy_id="p0-repair-disabled",
+            enabled=False,
+            maximum_attempts=0,
+            maximum_displacement_m=0.0,
+            allowed_operation_codes=(),
+        ),
+        verification_profile=VerificationProfile(
+            profile_id="p0",
+            required_check_ids=(
+                "geometry.incidence",
+                "topology.shell_closure",
+                "system.coverage",
+            ),
+            maximum_reference_cells=1000,
+        ),
+        save_checkpoints=True,
+        maximum_trace_steps=100000,
+    )
 
 
 def system_config(scale: float = 1.0) -> RunConfig:
@@ -86,7 +138,7 @@ def cube_boundaries() -> tuple[SourceBoundaryFace, ...]:
     face_specs = (
         (
             (0.0, 0.0, 0.0),
-            ((0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+            ((0.0, 0.0, -1.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)),
         ),
         (
             (1.0, 0.0, 0.0),
@@ -109,13 +161,26 @@ def cube_boundaries() -> tuple[SourceBoundaryFace, ...]:
             ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
         ),
     )
-    return tuple(
+    faces = tuple(
         SourceBoundaryFace(
             source_id=SourceId(f"boundary-{index}"),
             region=_region(origin, basis, (0.0, 1.0), (0.0, 1.0)),
         )
         for index, (origin, basis) in enumerate(face_specs)
     )
+    cube_center = np.array([0.5, 0.5, 0.5])
+    for face in faces:
+        region = face.region
+        assert isinstance(region, PolygonRegion)
+        basis = region.frame.basis_xyz
+        assert abs(float(np.linalg.det(basis)) - 1.0) <= 1e-12
+        points = (
+            region.outer_loop_uv @ basis[:, :2].T + region.frame.origin_xyz
+        )
+        assert np.all(points >= -1e-12) and np.all(points <= 1.0 + 1e-12)
+        centroid = np.mean(points, axis=0)
+        assert float(np.dot(basis[:, 2], centroid - cube_center)) > 0.0
+    return faces
 
 
 def x_joint(

@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from rockblocks.domain._arrays import readonly_float_array
 from rockblocks.domain.ids import GeometryRef
-from rockblocks.geometry.arrays import readonly_float_array
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +36,8 @@ class LocalFrame:
         basis = readonly_float_array(self.basis_xyz, expected_shape=(3, 3))
         if not np.allclose(basis.T @ basis, np.eye(3), rtol=1e-9, atol=1e-12):
             raise ValueError("LocalFrame basis must be orthonormal")
+        if abs(float(np.linalg.det(basis)) - 1.0) > 1e-9:
+            raise ValueError("LocalFrame basis must be right-handed")
         object.__setattr__(self, "origin_xyz", origin)
         object.__setattr__(self, "basis_xyz", basis)
 
@@ -89,3 +91,10 @@ class GeometryMeasure:
     def __post_init__(self) -> None:
         if not np.isfinite(self.value):
             raise ValueError("Geometry measure must be finite")
+        if self.estimated_abs_error is not None and (
+            not np.isfinite(self.estimated_abs_error)
+            or self.estimated_abs_error < 0.0
+        ):
+            raise ValueError(
+                "Geometry measure estimated_abs_error must be finite and non-negative"
+            )

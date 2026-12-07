@@ -2,44 +2,65 @@
 
 import numpy as np
 
-from rockblocks.domain.enums import OperationStatus
+from rockblocks.domain.diagnostics import Diagnostic
+from rockblocks.domain.enums import OperationStatus, Severity
 from rockblocks.domain.geometry import LocalFrame, Plane
 from rockblocks.domain.results import OperationResult
 from rockblocks.geometry.arrays import readonly_float_array
 
 
-def _normalized(value: np.ndarray, name: str) -> np.ndarray:
-    array = readonly_float_array(value, expected_shape=(3,))
-    norm = float(np.linalg.norm(array))
-    if norm == 0.0:
-        raise ValueError(f"{name} must be non-zero")
-    result = np.array(array / norm, dtype=np.float64)
-    result.setflags(write=False)
-    return result
+def _frame_failure(message: str) -> OperationResult[LocalFrame]:
+    return OperationResult.stop(
+        OperationStatus.FAILED,
+        diagnostics=(
+            Diagnostic(
+                code="INPUT_DEGENERATE_FACE",
+                severity=Severity.ERROR,
+                stage="geometry.transforms",
+                message=message,
+            ),
+        ),
+    )
 
 
 def build_frame(
     plane: Plane,
     preferred_axis: np.ndarray | None = None,
 ) -> OperationResult[LocalFrame]:
-    normal = readonly_float_array(
-        plane.unit_normal_xyz,
-        expected_shape=(3,),
-    )
+    try:
+        origin = readonly_float_array(plane.origin_xyz, expected_shape=(3,))
+        normal = readonly_float_array(
+            plane.unit_normal_xyz,
+            expected_shape=(3,),
+        )
+    except ValueError as exc:
+        return _frame_failure(str(exc))
+
     normal_norm = float(np.linalg.norm(normal))
     if normal_norm == 0.0:
-        return OperationResult.stop(
-            OperationStatus.FAILED,
-            diagnostics=(),
-        )
+        return _frame_failure("Plane normal must be non-zero")
     normal = readonly_float_array(normal / normal_norm, expected_shape=(3,))
 
     if preferred_axis is not None:
-        preferred = readonly_float_array(preferred_axis, expected_shape=(3,))
-        candidate = preferred - float(np.dot(preferred, normal)) * normal
-        candidate_norm = float(np.linalg.norm(candidate))
-        if candidate_norm > 1e-12:
-            u = readonly_float_array(candidate / candidate_norm, expected_shape=(3,))
+        try:
+            preferred = readonly_float_array(preferred_axis, expected_shape=(3,))
+        except ValueError as exc:
+            return _frame_failure(str(exc))
+        pref_norm = float(np.linalg.norm(preferred))
+        if pref_norm > 0.0:
+            preferred_unit = preferred / pref_norm
+            candidate = (
+                preferred_unit
+                - float(np.dot(preferred_unit, normal)) * normal
+            )
+            candidate_norm = float(np.linalg.norm(candidate))
+            if candidate_norm > 1e-12:
+                u = readonly_float_array(
+                    candidate / candidate_norm,
+                    expected_shape=(3,),
+                )
+            else:
+                u = None
         else:
             u = None
     else:
@@ -61,27 +82,24 @@ def build_frame(
         )
         u_norm = float(np.linalg.norm(u))
         if u_norm <= 1e-12:
-            return OperationResult.stop(
-                OperationStatus.FAILED,
-                diagnostics=(),
-            )
+            return _frame_failure("Could not construct tangent u-axis from plane normal")
         u = readonly_float_array(u / u_norm, expected_shape=(3,))
 
     v = np.cross(normal, u)
     v_norm = float(np.linalg.norm(v))
     if v_norm <= 1e-12:
-        return OperationResult.stop(
-            OperationStatus.FAILED,
-            diagnostics=(),
-        )
+        return _frame_failure("Could not construct orthogonal v-axis from plane normal")
     v = readonly_float_array(v / v_norm, expected_shape=(3,))
 
     basis = np.column_stack((u, v, normal)).astype(np.float64, copy=True)
     basis.setflags(write=False)
-    frame = LocalFrame(
-        origin_xyz=readonly_float_array(plane.origin_xyz, expected_shape=(3,)),
-        basis_xyz=basis,
-    )
+    try:
+        frame = LocalFrame(
+            origin_xyz=origin,
+            basis_xyz=basis,
+        )
+    except ValueError as exc:
+        return _frame_failure(str(exc))
     return OperationResult.ok(frame)
 
 

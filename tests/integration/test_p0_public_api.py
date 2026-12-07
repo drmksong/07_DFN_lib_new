@@ -14,7 +14,9 @@ from rockblocks.domain.source import (
     SourceModel,
     SourceSolid,
 )
-from tests.unit.test_p0_common_contracts import p0_config
+from tests.fixtures.builders import p0_config
+
+pytestmark = [pytest.mark.integration, pytest.mark.p0]
 
 
 def source_cube() -> SourceModel:
