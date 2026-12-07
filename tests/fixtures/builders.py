@@ -180,6 +180,21 @@ def cube_boundaries() -> tuple[SourceBoundaryFace, ...]:
         assert np.all(points >= -1e-12) and np.all(points <= 1.0 + 1e-12)
         centroid = np.mean(points, axis=0)
         assert float(np.dot(basis[:, 2], centroid - cube_center)) > 0.0
+        # The CCW local loop must produce a 3D loop normal equal to basis[:, 2].
+        loop_normal = np.zeros(3)
+        for index in range(len(points)):
+            loop_normal += np.cross(points[index], points[(index + 1) % len(points)])
+        assert float(np.dot(loop_normal, basis[:, 2])) > 0.0
+    # Divergence-theorem self-check: the six outward faces enclose volume 1.
+    volume = 0.0
+    for face in faces:
+        region = face.region
+        points = region.outer_loop_uv @ region.frame.basis_xyz[:, :2].T + region.frame.origin_xyz
+        for index in range(1, len(points) - 1):
+            volume += float(
+                np.dot(points[0], np.cross(points[index], points[index + 1]))
+            ) / 6.0
+    assert abs(volume - 1.0) <= 1e-12
     return faces
 
 
@@ -187,8 +202,8 @@ def x_joint(
     source_id: str,
     coordinate: float,
     *,
-    y_limits: tuple[float, float] = (0.0, 1.0),
-    z_limits: tuple[float, float] = (0.0, 1.0),
+    y_limits: tuple[float, float] = (-0.25, 1.25),
+    z_limits: tuple[float, float] = (-0.25, 1.25),
 ) -> SourceJoint:
     y0, y1 = y_limits
     z0, z1 = z_limits
@@ -207,8 +222,8 @@ def y_joint(
     source_id: str,
     coordinate: float,
     *,
-    x_limits: tuple[float, float] = (0.0, 1.0),
-    z_limits: tuple[float, float] = (0.0, 1.0),
+    x_limits: tuple[float, float] = (-0.25, 1.25),
+    z_limits: tuple[float, float] = (-0.25, 1.25),
 ) -> SourceJoint:
     x0, x1 = x_limits
     z0, z1 = z_limits
@@ -227,8 +242,8 @@ def z_joint(
     source_id: str,
     coordinate: float,
     *,
-    x_limits: tuple[float, float] = (0.0, 1.0),
-    y_limits: tuple[float, float] = (0.0, 1.0),
+    x_limits: tuple[float, float] = (-0.25, 1.25),
+    y_limits: tuple[float, float] = (-0.25, 1.25),
 ) -> SourceJoint:
     x0, x1 = x_limits
     y0, y1 = y_limits
@@ -464,6 +479,23 @@ def reverse_model_orientation(model: SourceModel) -> SourceModel:
                 region=reverse_region_orientation(joint.region),
             )
             for joint in model.joints
+        ),
+    )
+
+
+def reverse_joint_orientations(
+    model: SourceModel,
+    joint_indices: tuple[int, ...] = (0,),
+) -> SourceModel:
+    """Reverse the orientation of a subset of joints only (SV-I03 partial)."""
+    selected = set(joint_indices)
+    return replace(
+        model,
+        joints=tuple(
+            replace(joint, region=reverse_region_orientation(joint.region))
+            if index in selected
+            else joint
+            for index, joint in enumerate(model.joints)
         ),
     )
 
