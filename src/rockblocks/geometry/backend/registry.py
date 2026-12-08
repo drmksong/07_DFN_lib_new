@@ -13,7 +13,14 @@ def create_geometry_backend(
 ) -> OperationResult[GeometryBackend]:
     name = config.geometry_backend.strip().lower()
     if name == "python":
-        return OperationResult.ok(PythonGeometryBackend(config.tolerances))
+        return OperationResult.ok(
+            PythonGeometryBackend(
+                config.tolerances,
+                coplanar_overlaps=config.requested_capabilities.coplanar_overlaps,
+                multi_surface_vertices=config.requested_capabilities.multi_surface_vertices,
+                multi_surface_edges=config.requested_capabilities.multi_surface_edges,
+            )
+        )
     if name == "native":
         return OperationResult.stop(
             OperationStatus.UNSUPPORTED,

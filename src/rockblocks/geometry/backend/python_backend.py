@@ -1,6 +1,7 @@
 """Python P0 geometry backend implementation."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -25,6 +26,7 @@ from rockblocks.domain.geometry import (
 )
 from rockblocks.domain.ids import TraceId
 from rockblocks.domain.intersections import (
+    CoplanarOverlap,
     IntersectionEvent,
     IntersectionTrace,
     PointContact,
@@ -34,8 +36,15 @@ from rockblocks.domain.intersections import (
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.topology import FaceArrangement
 from rockblocks.domain.working import CuttingSurface
+from rockblocks.geometry._exact_predicates import (
+    ccw_hybrid,
+    plane_sign_exact,
+    point_in_polygon_exact,
+    segment_intersect_exact,
+)
 from rockblocks.geometry._triangulation import _triangulate_polygon_3d
 from rockblocks.geometry.arrays import readonly_float_array
+from rockblocks.normalization.coplanar import convex_polygon_intersection
 
 
 P0_CAPABILITIES = Capabilities(
@@ -100,13 +109,22 @@ def _segments_intersect_2d(
     b0: np.ndarray,
     b1: np.ndarray,
 ) -> bool:
-    o1 = _cross_2d(a1 - a0, b0 - a0)
-    o2 = _cross_2d(a1 - a0, b1 - a0)
-    o3 = _cross_2d(b1 - b0, a0 - b0)
-    o4 = _cross_2d(b1 - b0, a1 - b0)
-    return (
-        ((o1 > 0.0 and o2 < 0.0) or (o1 < 0.0 and o2 > 0.0))
-        and ((o3 > 0.0 and o4 < 0.0) or (o3 < 0.0 and o4 > 0.0))
+    epsilon = 1e-12
+    first_signs = (
+        ccw_hybrid(tuple(a0), tuple(a1), tuple(b0), epsilon),
+        ccw_hybrid(tuple(a0), tuple(a1), tuple(b1), epsilon),
+    )
+    second_signs = (
+        ccw_hybrid(tuple(b0), tuple(b1), tuple(a0), epsilon),
+        ccw_hybrid(tuple(b0), tuple(b1), tuple(a1), epsilon),
+    )
+    if 0 not in first_signs and 0 not in second_signs:
+        return first_signs[0] * first_signs[1] < 0 and second_signs[0] * second_signs[1] < 0
+    return segment_intersect_exact(
+        tuple(a0),
+        tuple(a1),
+        tuple(b0),
+        tuple(b1),
     )
 
 
@@ -129,24 +147,81 @@ def _segment_segment_distance(
     return minimum
 
 
+def _coplanar_edge_overlap_segments(
+    first: np.ndarray,
+    second: np.ndarray,
+    epsilon: float,
+) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+    segments: list[tuple[np.ndarray, np.ndarray]] = []
+    for first_index, first_start in enumerate(first):
+        first_end = first[(first_index + 1) % len(first)]
+        first_delta = first_end - first_start
+        first_length = float(np.linalg.norm(first_delta))
+        if first_length <= epsilon:
+            continue
+        first_unit = first_delta / first_length
+        first_normal = np.array([-first_unit[1], first_unit[0]])
+        for second_index, second_start in enumerate(second):
+            second_end = second[(second_index + 1) % len(second)]
+            second_delta = second_end - second_start
+            second_length = float(np.linalg.norm(second_delta))
+            if second_length <= epsilon:
+                continue
+            if abs(float(np.dot(second_start - first_start, first_normal))) > epsilon:
+                continue
+            if abs(float(np.dot(second_end - first_start, first_normal))) > epsilon:
+                continue
+            second_unit = second_delta / second_length
+            if abs(float(
+                first_delta[0] * second_unit[1]
+                - first_delta[1] * second_unit[0]
+            )) > epsilon:
+                continue
+            first_origin = 0.0
+            first_extent = first_length
+            second_origin = float(np.dot(second_start - first_start, first_unit))
+            second_extent = float(np.dot(second_end - first_start, first_unit))
+            if second_origin > second_extent:
+                second_origin, second_extent = second_extent, second_origin
+            overlap_start = max(first_origin, second_origin)
+            overlap_end = min(first_extent, second_extent)
+            if overlap_end - overlap_start > epsilon:
+                segments.append((
+                    first_start + overlap_start * first_unit,
+                    first_start + overlap_end * first_unit,
+                ))
+    return tuple(segments)
+
+
 def _point_in_convex_polygon_2d(point: np.ndarray, polygon: np.ndarray) -> bool:
+    epsilon = 1e-12
     sign = 0
     for index in range(polygon.shape[0]):
         start = polygon[index]
         end = polygon[(index + 1) % polygon.shape[0]]
-        edge = end - start
-        edge_len = float(np.linalg.norm(edge))
-        if edge_len == 0.0:
-            continue
-        cross = _cross_2d(edge / edge_len, point - start)
-        if abs(cross) <= 1e-12:
-            continue
-        current_sign = 1 if cross > 0.0 else -1
+        edge_sign = ccw_hybrid(
+            tuple(start),
+            tuple(end),
+            tuple(point),
+            epsilon,
+        )
+        if edge_sign == 0:
+            return point_in_polygon_exact(
+                tuple(point),
+                tuple(tuple(vertex) for vertex in polygon),
+            ) >= 0
         if sign == 0:
-            sign = current_sign
-        elif sign != current_sign:
-            return False
-    return True
+            sign = edge_sign
+        elif sign != edge_sign:
+            return point_in_polygon_exact(
+                tuple(point),
+                tuple(tuple(vertex) for vertex in polygon),
+            ) >= 0
+    location = point_in_polygon_exact(
+        tuple(point),
+        tuple(tuple(vertex) for vertex in polygon),
+    )
+    return location >= 0
 
 
 def _polygon_polygon_distance_2d(first: np.ndarray, second: np.ndarray) -> float:
@@ -184,11 +259,23 @@ def _polygon_global_vertices(region: PolygonRegion) -> np.ndarray:
 
 
 class PythonGeometryBackend:
-    def __init__(self, tolerances: ToleranceConfig) -> None:
+    def __init__(
+        self,
+        tolerances: ToleranceConfig,
+        *,
+        coplanar_overlaps: bool = False,
+        multi_surface_vertices: bool = False,
+        multi_surface_edges: bool = False,
+    ) -> None:
         self._tolerances = tolerances
         self._name = "python"
         self._version = "0.1.0"
-        self._capabilities = P0_CAPABILITIES
+        self._capabilities = replace(
+            P0_CAPABILITIES,
+            coplanar_overlaps=bool(coplanar_overlaps),
+            multi_surface_vertices=bool(multi_surface_vertices),
+            multi_surface_edges=bool(multi_surface_edges),
+        )
 
     @property
     def name(self) -> str:
@@ -387,6 +474,83 @@ class PythonGeometryBackend:
                 second_polygon,
             )
             if distance <= epsilon:
+                if self._capabilities.coplanar_overlaps:
+                    intersection = convex_polygon_intersection(
+                        first_polygon,
+                        second_polygon,
+                        epsilon,
+                    )
+                    edge_segments = _coplanar_edge_overlap_segments(
+                        first_polygon,
+                        second_polygon,
+                        epsilon,
+                    )
+                    if edge_segments:
+                        traces = []
+                        for start_uv, end_uv in edge_segments:
+                            start_xyz = (
+                                start_uv @ first_basis[:, :2].T
+                                + first_frame.origin_xyz
+                            )
+                            end_xyz = (
+                                end_uv @ first_basis[:, :2].T
+                                + first_frame.origin_xyz
+                            )
+                            traces.append(
+                                IntersectionTrace(
+                                    trace_id=TraceId(-1),
+                                    start_xyz=start_xyz,
+                                    end_xyz=end_xyz,
+                                    surface_ids=(first.surface_id, second.surface_id),
+                                )
+                            )
+                        return OperationResult.ok(
+                            SurfaceIntersectionSet(
+                                traces=tuple(traces),
+                                point_contacts=(),
+                                coplanar_overlaps=(),
+                                model_revision=model_revision,
+                            )
+                        )
+                    if len(intersection) >= 3:
+                        area = abs(float(
+                            sum(
+                                point[0] * following[1] - following[0] * point[1]
+                                for point, following in zip(
+                                    intersection,
+                                    list(intersection)[1:] + list(intersection)[:1],
+                                )
+                            )
+                        )) / 2.0
+                        if area > epsilon * epsilon:
+                            overlap_region = PolygonRegion(
+                                frame=first_frame,
+                                outer_loop_uv=intersection,
+                            )
+                            return OperationResult.ok(
+                                SurfaceIntersectionSet(
+                                    traces=(),
+                                    point_contacts=(),
+                                    coplanar_overlaps=(
+                                        CoplanarOverlap(
+                                            surface_ids=(
+                                                first.surface_id,
+                                                second.surface_id,
+                                            ),
+                                            region=overlap_region,
+                                        ),
+                                    ),
+                                    model_revision=model_revision,
+                                )
+                            )
+                    return OperationResult.ok(
+                        SurfaceIntersectionSet(
+                            traces=(),
+                            point_contacts=(),
+                            coplanar_overlaps=(),
+                            model_revision=model_revision,
+                        )
+                    )
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -795,6 +959,14 @@ class PythonGeometryBackend:
             start = max(first_parameter_0, min(second_parameter_0, second_parameter_1))
             end = min(first_parameter_1, max(second_parameter_0, second_parameter_1))
             physical_overlap = (end - start) * first_direction_norm
+            midpoint_parameter = (start + end) * 0.5
+            midpoint_2d = first_start_2d + midpoint_parameter * first_direction
+            midpoint_xyz = readonly_float_array(
+                first_start
+                + midpoint_2d[0] * basis[:, 0]
+                + midpoint_2d[1] * basis[:, 1],
+                expected_shape=(3,),
+            )
             if physical_overlap < -10.0 * epsilon:
                 return OperationResult.ok(())
             if physical_overlap < -epsilon:
@@ -809,6 +981,8 @@ class PythonGeometryBackend:
                     ),
                 )
             if physical_overlap > 10.0 * epsilon:
+                if self._capabilities.multi_surface_edges:
+                    return OperationResult.ok(())
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -830,14 +1004,6 @@ class PythonGeometryBackend:
                         ),
                     ),
                 )
-            midpoint_parameter = (start + end) * 0.5
-            midpoint_2d = first_start_2d + midpoint_parameter * first_direction
-            midpoint_xyz = readonly_float_array(
-                first_start
-                + midpoint_2d[0] * basis[:, 0]
-                + midpoint_2d[1] * basis[:, 1],
-                expected_shape=(3,),
-            )
             residual_error = _residual_uncertain(midpoint_xyz)
             if residual_error is not None:
                 return residual_error
@@ -1052,19 +1218,27 @@ class PythonGeometryBackend:
         basis = readonly_float_array(frame.basis_xyz, expected_shape=(3, 3))
         local = (point - origin) @ basis
         plane_distance = abs(float(local[2]))
-        if plane_distance > 10.0 * epsilon:
-            return OperationResult.ok(-1)
-        if plane_distance > epsilon:
-            return OperationResult.stop(
-                OperationStatus.UNCERTAIN,
-                diagnostics=(
-                    _diagnostic(
-                        "UNCERTAIN_GEOMETRIC_PREDICATE",
-                        "geometry.backend.python.point_in_surface",
-                        "Point is in the support-plane uncertainty band",
+        exact_plane_sign = plane_sign_exact(
+            tuple(point),
+            tuple(origin),
+            tuple(basis[:, 2]),
+        )
+        if exact_plane_sign == 0:
+            plane_distance = 0.0
+        else:
+            if plane_distance > 10.0 * epsilon:
+                return OperationResult.ok(-1)
+            if plane_distance > epsilon:
+                return OperationResult.stop(
+                    OperationStatus.UNCERTAIN,
+                    diagnostics=(
+                        _diagnostic(
+                            "UNCERTAIN_GEOMETRIC_PREDICATE",
+                            "geometry.backend.python.point_in_surface",
+                            "Point is in the support-plane uncertainty band",
+                        ),
                     ),
-                ),
-            )
+                )
 
         polygon = readonly_float_array(
             surface.outer_loop_uv,
@@ -1093,29 +1267,15 @@ class PythonGeometryBackend:
                 ),
             )
 
-        winding = 0.0
-        for index in range(polygon.shape[0]):
-            start = polygon[index] - point2
-            end = polygon[(index + 1) % polygon.shape[0]] - point2
-            winding += math.atan2(
-                _cross_2d(start, end),
-                float(np.dot(start, end)),
-            )
-        winding /= 2.0 * math.pi
-        if abs(winding - 1.0) <= 1e-3:
-            return OperationResult.ok(1)
-        if abs(winding) <= 1e-3:
-            return OperationResult.ok(-1)
-        return OperationResult.stop(
-            OperationStatus.UNCERTAIN,
-            diagnostics=(
-                _diagnostic(
-                    "UNCERTAIN_GEOMETRIC_PREDICATE",
-                    "geometry.backend.python.point_in_surface",
-                    "Winding angle did not identify interior or exterior",
-                ),
-            ),
+        location = point_in_polygon_exact(
+            tuple(point2),
+            tuple(tuple(vertex) for vertex in polygon),
         )
+        if location == 0:
+            return OperationResult.ok(0)
+        if location == 1:
+            return OperationResult.ok(1)
+        return OperationResult.ok(-1)
 
     def measure_shell(
         self,

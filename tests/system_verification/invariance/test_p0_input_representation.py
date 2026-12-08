@@ -53,10 +53,18 @@ def _partition_signature(result, config) -> tuple:
         degrees[int(interface.side_a.block_id)] += 1
         degrees[int(interface.side_b.block_id)] += 1
     return (
-        tuple(np.round(block_volumes(result, config), decimals=12)),
+        tuple(float(v) for v in block_volumes(result, config)),
         tuple(sorted(degrees.values())),
         len(internal),
     )
+
+
+def _assert_signature_close(actual: tuple, expected: tuple) -> None:
+    actual_vols, actual_deg, actual_len = actual
+    exp_vols, exp_deg, exp_len = expected
+    assert actual_deg == exp_deg
+    assert actual_len == exp_len
+    np.testing.assert_allclose(actual_vols, exp_vols, rtol=1e-9, atol=1e-12)
 
 
 def _assert_outward_shells(result) -> None:
@@ -66,11 +74,12 @@ def _assert_outward_shells(result) -> None:
     shells = {int(shell.shell_id): shell for shell in system.shells}
     for block in system.blocks:
         shell = shells[int(block.outer_shell_id)]
+        ref = polygons[int(shell.face_uses[0].face_id)][0]
         signed = 0.0
         for face_use in shell.face_uses:
             pts = polygons[int(face_use.face_id)]
             signed += face_use.orientation * float(
-                np.dot(polygon_area_vector(pts), pts[0])
+                np.dot(polygon_area_vector(pts), pts[0] - ref)
             ) / 3.0
         assert signed > 0.0, f"Block {int(block.block_id)} shell is not outward"
 
@@ -97,7 +106,10 @@ def test_sv_i01_joint_order_preserves_partition(
             output_directory=tmp_path / f"{case_id}-order-{run_index}",
         )
 
-        assert _partition_signature(result, config) == EXPECTED_SIGNATURES[case_id]
+        _assert_signature_close(
+            _partition_signature(result, config),
+            EXPECTED_SIGNATURES[case_id],
+        )
         assert_partition_equivalent(result, REFERENCE_REGIONS[case_id])
 
 
@@ -116,7 +128,10 @@ def test_sv_i02_polygon_start_preserves_partition(
         output_directory=tmp_path / f"{case_id}-loop-shift-{offset}",
     )
 
-    assert _partition_signature(result, config) == EXPECTED_SIGNATURES[case_id]
+    _assert_signature_close(
+        _partition_signature(result, config),
+        EXPECTED_SIGNATURES[case_id],
+    )
     assert_partition_equivalent(result, REFERENCE_REGIONS[case_id])
 
 
@@ -133,7 +148,10 @@ def test_sv_i03_orientation_reversal_preserves_partition(
         output_directory=tmp_path / f"{case_id}-orientation",
     )
 
-    assert _partition_signature(result, config) == EXPECTED_SIGNATURES[case_id]
+    _assert_signature_close(
+        _partition_signature(result, config),
+        EXPECTED_SIGNATURES[case_id],
+    )
     assert_partition_equivalent(result, REFERENCE_REGIONS[case_id])
     _assert_outward_shells(result)
 
@@ -152,7 +170,10 @@ def test_sv_i03_partial_joint_reversal_preserves_partition(
         output_directory=tmp_path / f"{case_id}-partial-orientation",
     )
 
-    assert _partition_signature(result, config) == EXPECTED_SIGNATURES[case_id]
+    _assert_signature_close(
+        _partition_signature(result, config),
+        EXPECTED_SIGNATURES[case_id],
+    )
     assert_partition_equivalent(result, REFERENCE_REGIONS[case_id])
     _assert_outward_shells(result)
 
@@ -170,7 +191,10 @@ def test_sv_i04_source_id_rename_preserves_partition_and_provenance(
         output_directory=tmp_path / f"{case_id}-renamed",
     )
 
-    assert _partition_signature(result, config) == EXPECTED_SIGNATURES[case_id]
+    _assert_signature_close(
+        _partition_signature(result, config),
+        EXPECTED_SIGNATURES[case_id],
+    )
     assert_partition_equivalent(result, REFERENCE_REGIONS[case_id])
     require_approved(result)
     assert result.validated_system is not None

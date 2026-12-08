@@ -125,14 +125,26 @@ class _ConvexBlock:
 def _convex_blocks(result: ReconstructionRunResult, tol: float) -> list[_ConvexBlock]:
     system = result.validated_system.candidate_system
     polygons = face_polygons(result)
+    network = system.arrangement.network
+    xyz_by_vertex = {
+        int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=float)
+        for vertex in network.vertices.vertices
+    }
+    edge_by_id = {int(edge.edge_id): edge for edge in network.edges}
+    faces_by_id = {int(face.face_id): face for face in system.arrangement.faces}
     shells = {int(shell.shell_id): shell for shell in system.shells}
     blocks: list[_ConvexBlock] = []
     for block in system.blocks:
         shell = shells[int(block.outer_shell_id)]
         face_ids = [int(face_use.face_id) for face_use in shell.face_uses]
-        vertices = np.unique(
-            np.round(np.vstack([polygons[f] for f in face_ids]), 12), axis=0
+        unique_vertex_ids = sorted(
+            {
+                int(edge_by_id[int(edge_id)].start_vertex_id)
+                for fid in face_ids
+                for edge_id in faces_by_id[fid].outer_loop.edge_ids
+            }
         )
+        vertices = np.vstack([xyz_by_vertex[vid] for vid in unique_vertex_ids])
         centroid = vertices.mean(axis=0)
         planes = []
         for face_id in face_ids:
@@ -231,7 +243,7 @@ def assert_partition_equivalent(
     require_approved(result)
     system = result.validated_system.candidate_system
     assert len(system.blocks) == len(expected_regions)
-    tol = 1e-9 * max(length_scale, 1.0) * 10.0
+    tol = 1e-9 * length_scale * 10.0
     blocks = _convex_blocks(result, tol)
     polygons = face_polygons(result)
     shells = {int(shell.shell_id): shell for shell in system.shells}

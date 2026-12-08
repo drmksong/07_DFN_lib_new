@@ -101,6 +101,7 @@ def make_cutting_surface(
     )
 
 
+@pytest.mark.native
 def test_registry_and_native_contract() -> None:
     config = RunConfig(
         geometry_backend="python",
@@ -1031,9 +1032,7 @@ def test_ut_geo_001_to_003_and_006_007_surface_pair_intersections() -> None:
     y_eq_2 = make_cutting_surface(
         SurfaceId(1),
         np.array([0.0, 2.0, 0.0]),
-        np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]).T
-        if False
-        else np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),
+        np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),
         np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 4.0], [0.0, 4.0]]),
     )
     z_eq_3 = make_cutting_surface(
@@ -1345,6 +1344,7 @@ def test_measure_shell_signed_volume_and_unsupported_holes_cavities() -> None:
     assert backend.point_in_block(np.array([0.5, 0.5, 0.5]), cavity_block, cube).status == OperationStatus.UNSUPPORTED
 
 
+@pytest.mark.native
 def test_ut_spa_001_to_003_and_native_unknown_backend() -> None:
     index = BoundingBoxIndex()
     s1 = make_cutting_surface(SurfaceId(1), np.zeros(3), np.eye(3), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]))
@@ -1352,6 +1352,24 @@ def test_ut_spa_001_to_003_and_native_unknown_backend() -> None:
     s3 = make_cutting_surface(SurfaceId(3), np.array([5.0, 0.0, 0.0]), np.eye(3), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]))
     pairs = index.candidate_surface_pairs((s1, s2, s3), expansion_m=0.0)
     assert pairs == ((SurfaceId(1), SurfaceId(2)),)
+
+    # UT-SPA-001 & 002: candidate pairs are a superset of all true geometric intersections with no self/duplicate pairs
+    backend = PythonGeometryBackend(tolerances())
+    rot = _rotation_x(25.0) @ _rotation_z(35.0)
+    surfaces = (
+        s1,
+        make_cutting_surface(SurfaceId(10), np.array([0.5, 0.0, -0.5]), np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])),
+        make_cutting_surface(SurfaceId(11), np.array([0.0, 0.5, -0.5]), rot @ np.eye(3), np.array([[-0.5, -0.5], [1.5, -0.5], [1.5, 1.5], [-0.5, 1.5]])),
+        s3,
+    )
+    cand_pairs = index.candidate_surface_pairs(surfaces, expansion_m=1e-6)
+    assert len(cand_pairs) == len(set(cand_pairs))
+    assert all(a < b for a, b in cand_pairs)
+    for i, sa in enumerate(surfaces):
+        for sb in surfaces[i + 1 :]:
+            inter = backend.intersect_surface_pair(sa, sb, model_revision="spa")
+            if inter.is_success and inter.value is not None and (inter.value.traces or inter.value.point_contacts):
+                assert (sa.surface_id, sb.surface_id) in cand_pairs
 
     native = NativeGeometryBackend(tolerances())
     assert native.name == "native"

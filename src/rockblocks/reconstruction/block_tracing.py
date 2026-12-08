@@ -500,6 +500,7 @@ class BlockTracer:
         candidates: list[FaceUse],
         arrangement,
         angle_tolerance: float,
+        allow_multi_surface_edges: bool = False,
     ) -> OperationResult[FaceUse]:
         if not candidates:
             return OperationResult.stop(
@@ -611,6 +612,18 @@ class BlockTracer:
                 ):
                     plane_reps.append((cand_use, normal))
             same_structural_plane = len(plane_reps) < len(tied)
+            if allow_multi_surface_edges and not same_structural_plane:
+                candidate_keys = [
+                    cls._face_use_key(
+                        cand_use,
+                        arrangement,
+                        1e-10,
+                        use_quantized=True,
+                    )
+                    for _angle, cand_use, _normal in tied
+                ]
+                if len(set(candidate_keys)) == len(candidate_keys):
+                    return OperationResult.ok(tied[0][1])
             if same_structural_plane or angles[0][0] - angles[1][0] == 0.0:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
@@ -657,7 +670,7 @@ class BlockTracer:
                 for rep_use, rep_normal in noncoplanar_planes
             ):
                 noncoplanar_planes.append((other_use, normal))
-        if len(noncoplanar_planes) > 1:
+        if not allow_multi_surface_edges and len(noncoplanar_planes) > 1:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -980,6 +993,13 @@ class BlockTracer:
                             candidates,
                             cleanup.arrangement,
                             angle_tolerance,
+                            bool(
+                                getattr(
+                                    context.config.requested_capabilities,
+                                    "multi_surface_edges",
+                                    False,
+                                )
+                            ) if context is not None else False,
                         ),
                     )
 

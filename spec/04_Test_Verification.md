@@ -2804,14 +2804,13 @@ C++ 도입 후 검사한다.
 
 ## Gate E — 강건성 연구
 
-필수 범위는 선언한 지원 기능에 따른다.
+Gate E는 **P1(공면·다중 교차·대좌표·제한적 복구)**과 **P2(오목 입력·내부 구멍·복수 셸)**로 단계 분리해 적용한다.
 
-- 공면.
-- 다중 교차.
-- 실제 미세 간극.
-- 제약된 보정.
-- 복수 셸.
-- 확장 불변성.
+- **P1 Gate E1 (이번 확정 범위)**:
+  - `Capabilities`: `coplanar_overlaps=True`, `multi_surface_vertices=True`, `multi_surface_edges=True` (나머지 `False`)
+  - 필수 시험: `SV-C01`~`SV-C04`, `SV-D01`~`SV-D02`, `SV-G01`~`SV-G05`, `SV-R02`(`allow_origin_shift=True` 프로파일 통과 + `False` 시 `UNCERTAIN` 회귀 유지), `IT-005`, 확장 불변성(`SV-I01~I04`의 공면·다중교차 변형), 기존 P0 회귀 140건 전수 PASS
+- **P2 Gate E2 (후속 범위)**:
+  - 오목 입력(`concave_polygons`), 내부 구멍(`faces_with_holes`), 복수 셸(`multiple_shells`, `SV-M01~M02`)
 
 ## Gate F — 후속 연구 연동
 

@@ -18,6 +18,7 @@ from rockblocks.domain.working import CuttingSurface, WorkingModel
 from rockblocks.geometry.arrays import readonly_float_array
 from rockblocks.geometry.backend.protocol import GeometryBackend
 from rockblocks.normalization.policy import NormalizationPolicy
+from rockblocks.normalization.coplanar import overlay_coplanar_surfaces
 
 _UNIT_SCALES: dict[str, float] = {
     "m": 1.0,
@@ -87,6 +88,7 @@ def _prepare_polygon_region(
     unit_scale: float,
     source_id: SourceId,
     context: RunContext,
+    origin_shift_xyz: np.ndarray | None = None,
 ) -> OperationResult[PolygonRegion]:
     if region.hole_loops_uv:
         return OperationResult.stop(
@@ -103,6 +105,8 @@ def _prepare_polygon_region(
         )
 
     origin = readonly_float_array(region.frame.origin_xyz, expected_shape=(3,)) * unit_scale
+    if origin_shift_xyz is not None:
+        origin = origin - origin_shift_xyz
     basis = readonly_float_array(region.frame.basis_xyz, expected_shape=(3, 3))
     if (
         not np.all(np.isfinite(origin))
@@ -276,7 +280,11 @@ class NormalizationService:
                     ),
                 ),
             )
-        if policy.allow_coordinate_changes:
+        if (
+            policy.allow_coordinate_changes
+            and not policy.allow_origin_shift
+            and not policy.allow_coplanar_consolidation
+        ):
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -288,7 +296,7 @@ class NormalizationService:
                     ),
                 ),
             )
-        if policy.allow_vertex_snapping or policy.allow_coplanar_consolidation:
+        if policy.allow_vertex_snapping:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -296,10 +304,23 @@ class NormalizationService:
                         code="UNSUPPORTED_GEOMETRY",
                         severity=Severity.WARNING,
                         stage="normalization.prepare",
-                        message="Vertex snapping and coplanar consolidation are outside P0",
+                        message="Vertex snapping is outside P0",
                     ),
                 ),
             )
+        if policy.allow_coplanar_consolidation:
+            if not context.config.requested_capabilities.coplanar_overlaps:
+                return OperationResult.stop(
+                    OperationStatus.UNSUPPORTED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="UNSUPPORTED_GEOMETRY",
+                            severity=Severity.WARNING,
+                            stage="normalization.prepare",
+                            message="Coplanar consolidation is not requested",
+                        ),
+                    ),
+                )
 
         unit_scale = _UNIT_SCALES.get(source.length_unit)
         if unit_scale is None:
@@ -317,6 +338,53 @@ class NormalizationService:
 
         surfaces: list[CuttingSurface] = []
         change_records: list[ChangeRecord] = []
+
+        origin_shift_xyz: np.ndarray | None = None
+        if policy.allow_origin_shift:
+            if not policy.allow_coordinate_changes:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_CONFIGURATION",
+                            severity=Severity.ERROR,
+                            stage="normalization.prepare",
+                            message=(
+                                "allow_origin_shift requires "
+                                "allow_coordinate_changes"
+                            ),
+                        ),
+                    ),
+                )
+
+            boundary_points: list[np.ndarray] = []
+            for boundary in source.solid.boundary_faces:
+                if isinstance(boundary.region, EllipseRegion):
+                    continue
+                origin = readonly_float_array(
+                    boundary.region.frame.origin_xyz,
+                    expected_shape=(3,),
+                )
+                basis = readonly_float_array(
+                    boundary.region.frame.basis_xyz,
+                    expected_shape=(3, 3),
+                )
+                loop = readonly_float_array(
+                    boundary.region.outer_loop_uv,
+                    expected_shape=(None, 2),
+                )
+                global_points = (
+                    loop * unit_scale
+                ) @ basis[:, :2].T + origin * unit_scale
+                if np.all(np.isfinite(global_points)):
+                    boundary_points.append(global_points)
+
+            if boundary_points:
+                all_boundary_points = np.vstack(boundary_points)
+                if float(np.max(np.abs(all_boundary_points))) > 1.0e4:
+                    minimum = np.min(all_boundary_points, axis=0)
+                    maximum = np.max(all_boundary_points, axis=0)
+                    origin_shift_xyz = 0.5 * (minimum + maximum)
 
         for joint_index, joint in enumerate(source.joints):
             if isinstance(joint.region, EllipseRegion):
@@ -338,6 +406,7 @@ class NormalizationService:
                 unit_scale,
                 joint.source_id,
                 context,
+                origin_shift_xyz,
             )
             if not region_result.is_success or region_result.value is None:
                 return OperationResult.stop(
@@ -361,6 +430,7 @@ class NormalizationService:
                 unit_scale,
                 boundary.source_id,
                 context,
+                origin_shift_xyz,
             )
             if not region_result.is_success or region_result.value is None:
                 return OperationResult.stop(
@@ -406,12 +476,89 @@ class NormalizationService:
                 )
             )
 
+        if policy.allow_coplanar_consolidation:
+            overlay_result = overlay_coplanar_surfaces(
+                tuple(surfaces),
+                self.backend,
+                context.config.tolerances.position_residual_m,
+            )
+            if not overlay_result.is_success or overlay_result.value is None:
+                return OperationResult.stop(
+                    overlay_result.status,
+                    diagnostics=overlay_result.diagnostics,
+                )
+            previous_surface_ids = tuple(surface.surface_id for surface in surfaces)
+            surfaces = list(overlay_result.value)
+            if tuple(surface.surface_id for surface in surfaces) != previous_surface_ids:
+                all_source_ids = tuple(
+                    dict.fromkeys(
+                        [
+                            *(joint.source_id for joint in source.joints),
+                            *(boundary.source_id for boundary in source.solid.boundary_faces),
+                        ]
+                    )
+                )
+                affected_refs = tuple(
+                    f"surface:{int(surface.surface_id)}" for surface in surfaces
+                )
+                change_records.append(
+                    ChangeRecord(
+                        change_id="coplanar-overlay",
+                        policy_id=policy.policy_id,
+                        operation_code="COPLANAR_OVERLAY",
+                        source_ids=all_source_ids,
+                        affected_object_refs=affected_refs,
+                        before_artifact_ref=None,
+                        after_artifact_ref=None,
+                        max_displacement_m=0.0,
+                        description=(
+                            "Reconstructed coplanar source patches by 2D overlay "
+                            "and convex decomposition"
+                        ),
+                    )
+                )
+
+        if origin_shift_xyz is not None:
+            all_source_ids = tuple(
+                dict.fromkeys(
+                    [
+                        *(joint.source_id for joint in source.joints),
+                        *(boundary.source_id for boundary in source.solid.boundary_faces),
+                    ]
+                )
+            )
+            affected_refs = tuple(
+                f"surface:{int(surface.surface_id)}" for surface in surfaces
+            )
+            change_records.append(
+                ChangeRecord(
+                    change_id="origin-shift",
+                    policy_id=policy.policy_id,
+                    operation_code="ORIGIN_SHIFT",
+                    source_ids=all_source_ids,
+                    affected_object_refs=affected_refs,
+                    before_artifact_ref=None,
+                    after_artifact_ref=None,
+                    max_displacement_m=float(np.linalg.norm(origin_shift_xyz)),
+                    description=(
+                        "Shifted all working coordinates to the exterior "
+                        "boundary AABB center "
+                        f"work_origin={tuple(float(v) for v in origin_shift_xyz)}"
+                    ),
+                )
+            )
+
         return OperationResult.ok(
             WorkingModel(
                 model_revision="working-v1",
                 surfaces=tuple(surfaces),
                 source_model_ref="source",
                 change_records=tuple(change_records),
+                origin_shift_xyz=(
+                    tuple(float(v) for v in origin_shift_xyz)
+                    if origin_shift_xyz is not None
+                    else None
+                ),
             )
         )
 

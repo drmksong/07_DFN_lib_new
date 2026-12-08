@@ -6,10 +6,151 @@ from rockblocks.application.context import RunContext
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
 from rockblocks.domain.ids import EdgeId, SurfaceId, TraceId, VertexId
-from rockblocks.domain.intersections import TraceNetwork
+from rockblocks.domain.intersections import (
+    IntersectionEvent,
+    IntersectionTrace,
+    TraceNetwork,
+)
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.topology import DirectedEdge, EdgeNetwork, Vertex, VertexTable
 from rockblocks.geometry.arrays import readonly_float_array
+
+
+def _merge_collinear_traces(
+    traces: tuple[IntersectionTrace, ...],
+    epsilon: float,
+) -> tuple[tuple[IntersectionTrace, ...], dict[int, int]]:
+    merged: list[IntersectionTrace] = []
+    remap: dict[int, int] = {}
+
+    for trace in sorted(traces, key=lambda item: int(item.trace_id)):
+        start = readonly_float_array(
+            trace.start_xyz,
+            expected_shape=(3,),
+        )
+        end = readonly_float_array(
+            trace.end_xyz,
+            expected_shape=(3,),
+        )
+        trace_vector = end - start
+        trace_length = float(np.linalg.norm(trace_vector))
+        if trace_length <= epsilon:
+            continue
+        direction = trace_vector / trace_length
+
+        merge_index: int | None = None
+        for index, existing in enumerate(merged):
+            existing_start = readonly_float_array(
+                existing.start_xyz,
+                expected_shape=(3,),
+            )
+            existing_end = readonly_float_array(
+                existing.end_xyz,
+                expected_shape=(3,),
+            )
+            existing_vector = existing_end - existing_start
+            existing_length = float(np.linalg.norm(existing_vector))
+            if existing_length <= epsilon:
+                continue
+            existing_direction = existing_vector / existing_length
+            direction_residual = float(
+                np.linalg.norm(
+                    np.cross(direction, existing_direction)
+                )
+            )
+            line_residual = float(
+                np.linalg.norm(
+                    np.cross(start - existing_start, existing_direction)
+                )
+            )
+            if direction_residual <= 10.0 * epsilon and line_residual <= 10.0 * epsilon:
+                merge_index = index
+                break
+
+        if merge_index is None:
+            new_trace = IntersectionTrace(
+                trace_id=TraceId(min(int(trace.trace_id), 2**63 - 1)),
+                start_xyz=start,
+                end_xyz=end,
+                surface_ids=tuple(sorted(
+                    set(trace.surface_ids),
+                    key=int,
+                )),
+                geometry_ref=trace.geometry_ref,
+            )
+            new_index = len(merged)
+            merged.append(new_trace)
+            remap[int(trace.trace_id)] = int(new_trace.trace_id)
+            continue
+
+        existing = merged[merge_index]
+        existing_start = readonly_float_array(
+            existing.start_xyz,
+            expected_shape=(3,),
+        )
+        existing_end = readonly_float_array(
+            existing.end_xyz,
+            expected_shape=(3,),
+        )
+        existing_vector = existing_end - existing_start
+        existing_length = float(np.linalg.norm(existing_vector))
+        existing_direction = existing_vector / existing_length
+        first_parameters = (
+            float(np.dot(existing_start - existing_start, existing_direction)),
+            float(np.dot(existing_end - existing_start, existing_direction)),
+        )
+        second_parameters = (
+            float(np.dot(start - existing_start, existing_direction)),
+            float(np.dot(end - existing_start, existing_direction)),
+        )
+        minimum = min(
+            min(first_parameters),
+            min(second_parameters),
+        )
+        maximum = max(
+            max(first_parameters),
+            max(second_parameters),
+        )
+        existing_min = min(first_parameters)
+        existing_max = max(first_parameters)
+        second_min = min(second_parameters)
+        second_max = max(second_parameters)
+        interval_overlap = (
+            min(existing_max, second_max)
+            - max(existing_min, second_min)
+        )
+        if interval_overlap < -epsilon:
+            interval_gap = max(
+                0.0,
+                max(existing_min, second_min)
+                - min(existing_max, second_max)
+            )
+            if interval_gap > 10.0 * epsilon:
+                continue
+        if minimum >= maximum:
+            continue
+        merged_start = existing_start + minimum * existing_direction
+        merged_end = existing_start + maximum * existing_direction
+
+        union_surface_ids = tuple(sorted(
+            set(existing.surface_ids).union(trace.surface_ids),
+            key=int,
+        ))
+        merged_trace_id = min(
+            int(existing.trace_id),
+            int(trace.trace_id),
+        )
+        merged_trace = IntersectionTrace(
+            trace_id=TraceId(merged_trace_id),
+            start_xyz=merged_start,
+            end_xyz=merged_end,
+            surface_ids=union_surface_ids,
+            geometry_ref=existing.geometry_ref or trace.geometry_ref,
+        )
+        merged[merge_index] = merged_trace
+        remap[int(trace.trace_id)] = merged_trace_id
+
+    return tuple(merged), remap
 
 
 class EdgeNetworkBuilder:
@@ -50,6 +191,29 @@ class EdgeNetworkBuilder:
             if context is not None
             else 1e-10
         )
+
+        effective_traces = trace_network.traces
+        effective_events = trace_network.events
+        if context is not None and context.config.requested_capabilities.multi_surface_edges:
+            effective_traces, trace_remap = _merge_collinear_traces(
+                trace_network.traces,
+                epsilon,
+            )
+            remapped_events: list[IntersectionEvent] = []
+            for event in trace_network.events:
+                remapped_trace_ids = tuple(
+                    TraceId(trace_remap.get(int(trace_id), int(trace_id)))
+                    for trace_id in event.incident_trace_ids
+                )
+                remapped_events.append(
+                    IntersectionEvent(
+                        xyz=event.xyz,
+                        incident_surface_ids=event.incident_surface_ids,
+                        incident_trace_ids=remapped_trace_ids,
+                        geometry_ref=event.geometry_ref,
+                    )
+                )
+            effective_events = tuple(remapped_events)
 
         vertex_by_id: dict[int, Vertex] = {}
         for vertex in vertices.vertices:
@@ -123,7 +287,7 @@ class EdgeNetworkBuilder:
         seen_trace_ids: set[int] = set()
         directed_edge_index = 0
 
-        for trace in trace_network.traces:
+        for trace in effective_traces:
             trace_int = int(trace.trace_id)
             if trace_int in seen_trace_ids:
                 return OperationResult.stop(
@@ -211,7 +375,7 @@ class EdgeNetworkBuilder:
 
             trace_events = [
                 event
-                for event in trace_network.events
+                for event in effective_events
                 if trace_int in {int(tid) for tid in event.incident_trace_ids}
             ]
             for event in trace_events:
@@ -424,20 +588,86 @@ class EdgeNetworkBuilder:
                     )
                 pair = frozenset((start_id, end_id))
                 if pair in used_pairs:
-                    return OperationResult.stop(
-                        OperationStatus.UNSUPPORTED,
-                        diagnostics=(
-                            Diagnostic(
-                                code="UNSUPPORTED_MULTI_SURFACE_EVENT",
-                                severity=Severity.WARNING,
-                                stage="topology.edges",
-                                message=(
-                                    "P0 does not allow one vertex pair to be "
-                                    "shared by multiple traces"
+                    allow_multi_surface_edges = (
+                        context is not None
+                        and context.config.requested_capabilities.multi_surface_edges
+                    )
+                    if not allow_multi_surface_edges:
+                        return OperationResult.stop(
+                            OperationStatus.UNSUPPORTED,
+                            diagnostics=(
+                                Diagnostic(
+                                    code="UNSUPPORTED_MULTI_SURFACE_EVENT",
+                                    severity=Severity.WARNING,
+                                    stage="topology.edges",
+                                    message=(
+                                        "P0 does not allow one vertex pair to be "
+                                        "shared by multiple traces"
+                                    ),
                                 ),
                             ),
-                        ),
-                    )
+                        )
+
+                    existing_pair_ids: tuple[EdgeId, EdgeId] | None = None
+                    for existing in edges:
+                        if (
+                            int(existing.start_vertex_id) == start_id
+                            and int(existing.end_vertex_id) == end_id
+                        ):
+                            existing_pair_ids = (
+                                existing.edge_id,
+                                existing.reverse_edge_id,
+                            )
+                            break
+                    if existing_pair_ids is not None:
+                        existing_forward_id, existing_reverse_id = existing_pair_ids
+                        existing_forward_index = next(
+                            (
+                                index
+                                for index, existing in enumerate(edges)
+                                if int(existing.edge_id) == int(existing_forward_id)
+                            ),
+                            None,
+                        )
+                        existing_reverse_index = next(
+                            (
+                                index
+                                for index, existing in enumerate(edges)
+                                if int(existing.edge_id) == int(existing_reverse_id)
+                            ),
+                            None,
+                        )
+                        if (
+                            existing_forward_index is not None
+                            and existing_reverse_index is not None
+                        ):
+                            existing_forward = edges[existing_forward_index]
+                            existing_reverse = edges[existing_reverse_index]
+                            union_surface_ids = tuple(sorted(
+                                set(existing_forward.incident_surface_ids).union(
+                                    surface_ids
+                                ),
+                                key=int,
+                            ))
+                            edges[existing_forward_index] = DirectedEdge(
+                                edge_id=existing_forward.edge_id,
+                                start_vertex_id=existing_forward.start_vertex_id,
+                                end_vertex_id=existing_forward.end_vertex_id,
+                                reverse_edge_id=existing_forward.reverse_edge_id,
+                                incident_surface_ids=union_surface_ids,
+                            )
+                            edges[existing_reverse_index] = DirectedEdge(
+                                edge_id=existing_reverse.edge_id,
+                                start_vertex_id=existing_reverse.start_vertex_id,
+                                end_vertex_id=existing_reverse.end_vertex_id,
+                                reverse_edge_id=existing_reverse.reverse_edge_id,
+                                incident_surface_ids=union_surface_ids,
+                            )
+                            trace_created_edges.extend((
+                                existing_forward_id,
+                                existing_reverse_id,
+                            ))
+                            continue
                 used_pairs.add(pair)
 
                 forward_id = EdgeId(directed_edge_index)

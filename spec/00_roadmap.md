@@ -1,6 +1,6 @@
 ## P0 — 기본 구현
 
-상태: P0 Gate D 구현·시스템 합격 검증 완료 (2026-12-06 22:49 +0900)
+상태: P0 Gate D 구현·시스템 합격 검증 완료 (2026-12-08 최종 재검증: `140 passed`, `compileall` PASS)
 
 상세 계획은 [2026-12-06 P0 구현 계획](./2026-12-06/P0_ImplementationPlan.md)을 따른다.
 
@@ -47,31 +47,32 @@
 
 ## P1 — 공면·다중 교차·강건성
 
-**우선 결정**
+상태: **P1 스펙 결정 확정 (2026-12-08)** — 상세 결정은 [P1 스펙 의사결정 기록](./2026-12-08/P1_Spec_Decisions.md), 구현 계획은 [P1 구현 계획](./2026-12-08/P1_ImplementationPlan.md)을 따른다.
 
-- 공면 다각형 분할 방식
-  - 면적 중첩을 어떤 면 패치로 분할할지
-  - 공면 변 접촉과 점 접촉 처리
-- 다중 교차 처리
-  - 4개 이상 지지 평면이 한 점에서 만나는 경우
-  - 세 개 이상 지지 평면이 한 선을 공유하는 경우
+**확정 결정 요약**
+
+- 공면 다각형 분할 방식 (`coplanar_overlaps=True`)
+  - 공통 평면별 2D 오버레이 선분할 + `source_ids` 누적(`ORIGINAL_EXTERIOR` 역할 합집합 보존)
+  - 오목/구멍 발생 시 2D 볼록 셀 분해(내부 seam은 공면 연장 처리, 필요 시 seam trace 방출)
+  - 변 접촉($g=0$) 폐쇄, 점 접촉(암교 유지), $g \in (\varepsilon_p, 10\varepsilon_p]$ `UNCERTAIN`, $g > 10\varepsilon_p$ 암교 보존
+- 다중 교차 처리 (`multi_surface_vertices=True`, `multi_surface_edges=True`)
+  - 4개 이상 지지 평면 동점: 최선 조건 3면 주해 + 잔여 평면 3구간 잔차 검산
+  - 3개 이상 지지 평면 공유선: 1D 구간 분할(Overlay) 통합, 셸 내부 2회 상쇄 유지 + `(FaceId, orientation)` 단위 전역 최소 회전각 다중 쐐기 선택
 - 정점 통합 정책
-  - 동일 교차점의 대표점 선택
-  - 근접 사건 병합 기준
-  - 입력 보존 모드에서 허용할 통합 범위
+  - 동일 교차 사건 대표점은 지지 평면 방정식 해석해 사용
+  - 입력 보존 모드(`allow_coordinate_changes=False`) vs 보정 허용 모드 엄격 분리, 연쇄 근접(`A-B-C`) 한계 초과 시 병합 금지
 - 정확 판정·구성 커널 도입 방식
-  - 적응형 정확 술어 또는 유리수 기반 커널
-  - 일반 볼록 연산과 정확 연산의 책임 분리
+  - `float64` 빠른 필터 + Python 표준 `fractions.Fraction` 기반 Exact Predicate 승격 (`UNCERTAIN` 대역 계약 유지)
 - $10^4\,m$ 이상의 좌표 처리
-  - 작업 원점 이동 위치
-  - 역변환과 `ChangeRecord` 기록 방식
+  - `NormalizationPolicy.allow_origin_shift` 명시적 제어, 암반 외피 전체 정점 AABB 중심 작업 원점 산출
+  - 내부 승인 모델은 작업 좌표 유지 + `WorkingModel.origin_shift_xyz` 및 `ChangeRecord("ORIGIN_SHIFT")` 기록
 - 제한적 정규화와 복구
-  - 허용 연산
-  - 최대 이동 거리
-  - 반복 재실행 정책
+  - 허용 연산: `RECOMPUTE_SHARED_VERTEX`, `ALIGN_COPLANAR_BOUNDARY` 2종 한정
+  - `maximum_attempts=2`, `maximum_displacement_m <= snap_limit_m`, 교차 단계부터 전체 재실행·재검증
+  - 암교 폐쇄/얇은 블록 소멸 등 파괴적 보정안(`SV-G05`) 자동 적용 전면 거부
 - 독립 누락·중첩 검증의 일반화
-  - 기준 셀 분할의 자원 한계
-  - 일반 3D 중첩 판정 방법
+  - 고유 지지 평면 단위 1회 절단 + 2D 합집합 커버리지 판정
+  - `maximum_reference_cells=1000` 기본 유지(초과 시 `INDETERMINATE`), 볼록 반공간 교집합 3D 중첩 판정 유지
 
 근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:134), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:1494)
 

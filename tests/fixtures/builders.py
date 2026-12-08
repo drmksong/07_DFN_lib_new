@@ -19,6 +19,7 @@ from rockblocks.repair.policy import RepairPolicy
 
 
 P0_REQUIRED_CHECK_IDS = (
+    "input.source_model",
     "geometry.incidence",
     "geometry.self_intersections",
     "topology.edge_reversals",

@@ -3,6 +3,7 @@
 from rockblocks.application.context import RunContext
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import OperationStatus, Severity
+from rockblocks.domain.geometry import PolygonRegion
 from rockblocks.domain.ids import TraceId
 from rockblocks.domain.intersections import IntersectionTrace, SurfaceIntersectionSet
 from rockblocks.domain.results import OperationResult
@@ -96,6 +97,38 @@ class SurfaceIntersectionService:
             traces.extend(value.traces)
             point_contacts.extend(value.point_contacts)
             coplanar_overlaps.extend(value.coplanar_overlaps)
+
+        for overlap in coplanar_overlaps:
+            region = overlap.region
+            if not isinstance(region, PolygonRegion):
+                continue
+            loop_uv = region.outer_loop_uv
+            global_loop = (
+                loop_uv @ region.frame.basis_xyz[:, :2].T
+                + region.frame.origin_xyz
+            )
+            for index, start in enumerate(global_loop):
+                end = global_loop[(index + 1) % len(global_loop)]
+                key = tuple(sorted((
+                    tuple(float(value) for value in start),
+                    tuple(float(value) for value in end),
+                )))
+                if any(
+                    tuple(sorted((
+                        tuple(float(value) for value in existing.start_xyz),
+                        tuple(float(value) for value in existing.end_xyz),
+                    ))) == key
+                    for existing in traces
+                ):
+                    continue
+                traces.append(
+                    IntersectionTrace(
+                        trace_id=TraceId(-1),
+                        start_xyz=start.copy(),
+                        end_xyz=end.copy(),
+                        surface_ids=tuple(overlap.surface_ids),
+                    )
+                )
 
         global_traces = tuple(
             IntersectionTrace(

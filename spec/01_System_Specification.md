@@ -1231,6 +1231,18 @@ Python/C++ 교체 대상 연산에는 다음을 명시한다.
 
 이 항목들은 이름만 정한 상태에서 구현자가 임의로 결정하지 않는다.
 
+## 22.1 P1 (Gate E1) 확정 설계 요약 (2026-12-08)
+
+P0(Gate D) 완료 이후 P1 범위(`coplanar_overlaps`, `multi_surface_vertices`, `multi_surface_edges`, 대좌표 원점 이동, 제한적 복구)에 대해 아래 7개 항목이 확정되었다(세부 계약은 `03_DesignSpec.md` 및 `2026-12-08/P1_Spec_Decisions.md` 참조).
+
+1. **정확 판정 전략**: `float64` 빠른 필터 + Python 표준 `fractions.Fraction` 기반 Exact Predicate 승격(`UNCERTAIN` 대역 계약 유지).
+2. **공면 분할·통합**: 공통 평면별 2D 오버레이 선분할 + `source_ids`/`ORIGINAL_EXTERIOR` 병합 + 오목/구멍 발생 시 2D 볼록 셀 분해(내부 seam 이음새 처리 포함) + 간극 3구간($g=0$ 폐쇄 / $(\varepsilon_p, 10\varepsilon_p]$ `UNCERTAIN` / $g>10\varepsilon_p$ 암교 보존).
+3. **다중 교차**: 4면 이상 동점은 최선 조건 3면 주해 + 잔여 평면 3구간 잔차 검산; 3면 이상 공유선은 1D 구간 분할 통합, 셸 내부 2회 상쇄 유지 + `(FaceId, orientation)` 단위 최소 회전각 다중 쐐기 선택.
+4. **정점 통합**: 지지 평면 해석해 대표점 사용, 입력 보존 vs 보정 모드 분리, 연쇄 근접(`A-B-C`) 한계 초과 시 병합 금지.
+5. **대좌표($>10^4\text{ m}$) 처리**: `NormalizationPolicy.allow_origin_shift` 명시적 제어, 암반 외피 AABB 중심 작업 원점 이동, 내부 승인 모델 작업 좌표 유지 + `WorkingModel.origin_shift_xyz` 및 `ChangeRecord("ORIGIN_SHIFT")` 기록.
+6. **제한적 복구(`RepairService`)**: `RECOMPUTE_SHARED_VERTEX`, `ALIGN_COPLANAR_BOUNDARY` 2종만 허용, `maximum_attempts=2`, 교차 단계부터 전체 재실행·재검증, 파괴적 보정안(`SV-G05`) 자동 적용 전면 거부.
+7. **독립 검증 일반화**: 고유 지지 평면 단위 1회 절단 + 2D 합집합 커버리지 판정, `maximum_reference_cells=1000` 기본 유지(초과 시 `INDETERMINATE`), 볼록 반공간 교집합 3D 중첩 판정 유지.
+
 `04_Test_Verification.md`에는 각 계약을 검증할 다음 정보를 작성한다.
 
 - 시험 ID.

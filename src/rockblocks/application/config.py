@@ -154,15 +154,87 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
                 message="vertex snapping requires coordinate changes",
             )
         )
-    if config.normalization_policy.allow_coplanar_consolidation:
+    if (
+        config.normalization_policy.allow_origin_shift
+        and not config.normalization_policy.allow_coordinate_changes
+    ):
         diagnostics.append(
             Diagnostic(
                 code="INVALID_CONFIGURATION",
                 severity=Severity.ERROR,
                 stage="application.config",
-                message="coplanar consolidation is outside P0",
+                message="origin shift requires coordinate changes",
             )
         )
+    coplanar_p1_requested = (
+        config.normalization_policy.allow_coplanar_consolidation
+        and config.requested_capabilities.coplanar_overlaps
+    )
+    if (
+        config.normalization_policy.allow_coplanar_consolidation
+        and not coplanar_p1_requested
+    ):
+        diagnostics.append(
+            Diagnostic(
+                code="INVALID_CONFIGURATION",
+                severity=Severity.ERROR,
+                stage="application.config",
+                message=(
+                    "allow_coplanar_consolidation requires "
+                    "requested_capabilities.coplanar_overlaps"
+                ),
+            )
+        )
+    p1_profile_requested = (
+        config.normalization_policy.allow_origin_shift
+        or config.requested_capabilities.coplanar_overlaps
+        or config.requested_capabilities.multi_surface_vertices
+        or config.requested_capabilities.multi_surface_edges
+    )
+    if config.repair_policy.enabled and p1_profile_requested:
+        if config.repair_policy.maximum_attempts > 2:
+            diagnostics.append(
+                Diagnostic(
+                    code="INVALID_CONFIGURATION",
+                    severity=Severity.ERROR,
+                    stage="application.config",
+                    message="P1 repair_policy.maximum_attempts must not exceed 2",
+                )
+            )
+        if (
+            config.repair_policy.maximum_displacement_m
+            > config.tolerances.snap_limit_m
+        ):
+            diagnostics.append(
+                Diagnostic(
+                    code="INVALID_CONFIGURATION",
+                    severity=Severity.ERROR,
+                    stage="application.config",
+                    message=(
+                        "P1 repair_policy.maximum_displacement_m "
+                        "must not exceed tolerances.snap_limit_m"
+                    ),
+                )
+            )
+        allowed_p1_codes = {
+            "RECOMPUTE_SHARED_VERTEX",
+            "ALIGN_COPLANAR_BOUNDARY",
+        }
+        unknown_codes = sorted(
+            set(config.repair_policy.allowed_operation_codes) - allowed_p1_codes
+        )
+        if unknown_codes:
+            diagnostics.append(
+                Diagnostic(
+                    code="INVALID_CONFIGURATION",
+                    severity=Severity.ERROR,
+                    stage="application.config",
+                    message=(
+                        "P1 repair policy has unsupported operation codes: "
+                        + ", ".join(unknown_codes)
+                    ),
+                )
+            )
     if not config.verification_profile.profile_id:
         diagnostics.append(
             Diagnostic(

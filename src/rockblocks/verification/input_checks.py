@@ -127,6 +127,11 @@ def check_source_model(
         if context is not None
         else False
     )
+    allow_origin_shift = (
+        context.config.normalization_policy.allow_origin_shift
+        if context is not None
+        else False
+    )
 
     unit_scale = _UNIT_SCALES.get(source.length_unit)
     if unit_scale is None:
@@ -160,6 +165,33 @@ def check_source_model(
                 ),
             ),
         )
+
+    work_origin: np.ndarray | None = None
+    if allow_origin_shift and source.solid.boundary_faces:
+        boundary_points: list[np.ndarray] = []
+        for boundary in source.solid.boundary_faces:
+            region = boundary.region
+            origin = np.asarray(region.frame.origin_xyz, dtype=np.float64)
+            basis = np.asarray(region.frame.basis_xyz, dtype=np.float64)
+            outer_uv = np.asarray(region.outer_loop_uv, dtype=np.float64)
+            if (
+                np.all(np.isfinite(origin))
+                and np.all(np.isfinite(basis))
+                and np.all(np.isfinite(outer_uv))
+                and basis.shape == (3, 3)
+            ):
+                global_points = (
+                    outer_uv * unit_scale
+                ) @ basis[:, :2].T + origin * unit_scale
+                if np.all(np.isfinite(global_points)):
+                    boundary_points.append(global_points)
+
+        if boundary_points:
+            all_boundary_points = np.vstack(boundary_points)
+            if float(np.max(np.abs(all_boundary_points))) > 1.0e4:
+                minimum = np.min(all_boundary_points, axis=0)
+                maximum = np.max(all_boundary_points, axis=0)
+                work_origin = 0.5 * (minimum + maximum)
 
     boundary_polygons_3d: list[tuple[list[np.ndarray], np.ndarray, np.ndarray]] = []
     boundary_count = len(source.solid.boundary_faces)
@@ -253,20 +285,37 @@ def check_source_model(
                     ),
                 ),
             )
-        if float(np.max(np.abs(global_points_m))) > 1.0e4:
+        if work_origin is not None:
+            relative_points_m = global_points_m - work_origin
+            coordinate_range_exceeded = (
+                float(np.max(np.abs(relative_points_m))) > 1.0e4
+            )
+            coordinate_method = "P1 origin-shift coordinate-range validation"
+            coordinate_message = (
+                "After the P1 AABB work-origin shift, input coordinates "
+                "exceed the supported relative-coordinate bound of 1e4 m"
+            )
+        else:
+            coordinate_range_exceeded = (
+                float(np.max(np.abs(global_points_m))) > 1.0e4
+            )
+            coordinate_method = "P0 coordinate-range validation"
+            coordinate_message = (
+                "Input coordinates exceed the P0 supported "
+                "absolute-coordinate bound of 1e4 m"
+            )
+
+        if coordinate_range_exceeded:
             return CheckResult(
                 check_id="input.source_model",
                 status=CheckStatus.INDETERMINATE,
-                method="P0 coordinate-range validation",
+                method=coordinate_method,
                 diagnostics=(
                     Diagnostic(
                         code="UNCERTAIN_COORDINATE_RANGE",
                         severity=Severity.WARNING,
                         stage="verification.input_checks",
-                        message=(
-                            "Input coordinates exceed the P0 supported "
-                            "absolute-coordinate bound of 1e4 m"
-                        ),
+                        message=coordinate_message,
                     ),
                 ),
             )

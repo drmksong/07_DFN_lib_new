@@ -622,6 +622,7 @@ class WorkingModel:
     surfaces: tuple[CuttingSurface, ...]
     source_model_ref: str
     change_records: tuple[ChangeRecord, ...]
+    origin_shift_xyz: tuple[float, float, float] | None = None
 ```
 
 ## 규칙
@@ -630,6 +631,7 @@ class WorkingModel:
 - 일반 절리의 `boundary_roles`는 빈 집합이다.
 - 암반 외부 경계는 `ORIGINAL_EXTERIOR`를 갖는다.
 - 경계와 절리가 겹치는 확장 사례에서는 복수 출처와 역할을 보존한다.
+- P1 대좌표 원점 이동 시 `WorkingModel`·`CandidateBlockSystem`·`ValidatedBlockSystem` 내부 연산은 작업 좌표계를 유지하고 `origin_shift_xyz` 및 `ChangeRecord(operation_code="ORIGIN_SHIFT")`에 원점 이동량을 구조화 기록한다.
 - SurfaceId 조회용 맵은 서비스 내부에서 구성할 수 있다.
 
 ---
@@ -982,6 +984,7 @@ class NormalizationPolicy:
     allow_vertex_snapping: bool
     allow_coplanar_consolidation: bool
     require_source_compatibility: bool
+    allow_origin_shift: bool = False
 ```
 
 P0 기본 정책:
@@ -991,6 +994,7 @@ allow_coordinate_changes = False
 allow_vertex_snapping = False
 allow_coplanar_consolidation = False
 require_source_compatibility = True
+allow_origin_shift = False
 ```
 
 동일 교차 사건을 공유 객체로 구성하는 것은 반드시 좌표 이동을 뜻하지 않는다.
@@ -1490,6 +1494,7 @@ P0의 `PythonGeometryBackend`는 외부 정확 판정·정확 구성 라이브�
 * `float64_residual_guarded`는 P0 지원 범위에서 부동소수점 오차에 의한 조용한 오판을 차단하기 위한 가드이며, 모든 퇴화 배치에 대한 수학적 정확 판정기(Exact Predicate)를 대체하지 않는다.
 * 불확실 대역에 진입한 입력은 공차를 자동 완화하지 않고 `UNCERTAIN`으로 중단한다.
 * 외부 정확 판정·정확 구성 커널 도입은 **Gate E(P1, 다중 교차 설계 시)** 또는 **Gate G(P5, `NativeGeometryBackend`)**에서 `GeometryBackend` 구현체와 `GeometryRef`를 통해 별도 설계한다.
+* **P1 하이브리드 정확 술어 승격 규약:** P1 Pure Python 구현에서는 `float64` 빠른 필터 이후 모호/임계 쌍(2D 선분 교차, CCW 방향성, 공면 포함, 평면 부호 판정)에 Python 표준 `fractions.Fraction` 기반 Exact Predicate를 적용해 반올림 역전을 제거한다. 단, 입력 공차(`position_residual_m`, `angle_rad`)에 따른 `UNCERTAIN` 대역 계약은 유지하며, 도메인 좌표 저장(`float64`, `geometry_ref=None`)과 호환된다.
 * `measure_shell`과 `ShellGrouper`의 방향성 체적은 모두 P0 좌표 범위 전체에서 같은 국소 원점 이동 규칙을 사용한다. 절대좌표 기반 누적은 허용하지 않으며, 회전과 $\|\mathbf{x}\|_\infty \le 10^4$ m 이동 조합에서도 체적 합 검증이 통과해야 한다.
 
 ---
@@ -1636,6 +1641,20 @@ P0에서는 `propose_vertex_merge()`가 다음을 구분한다.
 작업 기하의 변경이 필요하면 새 revision을 만들고 교차 계산을 재실행한다.
 
 교차 좌표만 옮기고 관련 면은 그대로 두는 불일치 보정을 금지한다.
+
+## P1 확장 규약 (공면·다중 교차·원점 이동)
+
+1. **작업 원점 이동(`allow_origin_shift=True`)**:
+   - `check_source_model()`은 `allow_origin_shift=True`이면 전역 좌표 $10^4\text{ m}$ 상한 차단을 유예하고, 암반 외피(`solid.boundary_faces`) 전체 정점의 AABB 중심 $\mathbf{o}_{\text{work}} = \frac{1}{2}(\mathbf{x}_{\min} + \mathbf{x}_{\max})$ 이동 후 상대 범위 $\|\mathbf{x} - \mathbf{o}_{\text{work}}\|_\infty \le 10^4\text{ m}$를 검사한다.
+   - `NormalizationService`는 모든 `origin_xyz`에서 $\mathbf{o}_{\text{work}}$를 빼고 `WorkingModel.origin_shift_xyz` 및 `ChangeRecord(operation_code="ORIGIN_SHIFT")`를 기록한다.
+2. **공면 2D 오버레이(`allow_coplanar_consolidation=True`, `coplanar_overlaps=True`)**:
+   - 동일 지지 평면(`PlaneRelation.COPLANAR`)에 속한 `CuttingSurface`들을 공통 2D 프레임에 투영해 비중첩 2D 셀로 선분할하고 `source_ids`와 `boundary_roles`(`ORIGINAL_EXTERIOR` 우선 보존)를 합집합으로 병합한다.
+   - 합집합 결과 오목 영역이나 구멍이 생기면 2D 볼록 셀로 분해하며, 인접 분할 셀 간 공면 이음새(seam)가 남는 경우 `SurfaceIntersectionService`가 해당 이음새 선분을 `IntersectionTrace`로 방출해 `EdgeNetwork`가 끊어지지 않도록 한다.
+   - 간극 경계는 변 접촉($g=0$ 또는 $\le \varepsilon_p$) 폐쇄, 점 접촉 암교 유지, $g \in (\varepsilon_p, 10\varepsilon_p]$ `UNCERTAIN`, $g > 10\varepsilon_p$ 암교 보존으로 처리한다.
+3. **다중 교차 및 정점 통합(`multi_surface_vertices=True`, `multi_surface_edges=True`)**:
+   - 4면 이상 동점 교차: 특잇값 조건($\sigma_3/\sigma_1$)이 가장 좋은 3면 조합의 `solve_three_planes()` 해 $\mathbf{x}^*$를 산출하고, 잔여 평면 거리 잔차를 3구간 가드로 검산한다. 동일 교차 사건 중복은 평면 해석해로 통합하며, 연쇄 근접(`A-B-C`) 클러스터 지름/잔차 초과 시 `VERTEX_MERGE_CONFLICT`로 병합을 금지한다.
+   - 3면 이상 공유선: 동일 직선 위 공선 `IntersectionTrace`를 1D 파라미터 구간으로 분할·통합해 단일 `(fwd, rev)` 모서리 쌍과 `incident_surface_ids` 합집합을 생성한다.
+   - `BlockTracer`는 셸 내부 모서리 2회 상쇄를 유지하되 서로 다른 블록 셸 간 공유 모서리 재사용을 허용하고, 사용 추적은 `(FaceId, orientation)` 단위로 수행하며 최소 양의 회전각($\theta_i$) 다중 쐐기를 선택한다.
 
 ---
 
@@ -3048,6 +3067,12 @@ Tian 기반 면·셸 추적과 독립적인 방식으로 다음을 비교한다.
 
 이 연산을 올바르게 구현하지 못한 상태에서는 대체 샘플링만 수행하고 완전 검증으로 표시하지 않는다.
 
+### P1 일반화 규약
+
+- 공면 패치가 포함된 경우 기준 셀 분할은 **고유 지지 평면(Plane) 단위로 1회만 절단**하고, 인접 셀 공통 면의 개방/폐쇄 여부는 해당 평면 위 모든 공면 패치의 2D 합집합 커버리지로 판정한다.
+- `maximum_reference_cells`(기본 `1000`) 초과 시 `CheckStatus.INDETERMINATE` (`RESOURCE_LIMIT`) 중단 원칙을 유지한다.
+- `check_interior_overlaps`는 P1 볼록 블록 범위에서 3D 반공간 교집합 판정을 유지하고, 비볼록 후보는 `INDETERMINATE`로 차단한다.
+
 ---
 
 # 25. 검증 서비스와 승인
@@ -3213,6 +3238,12 @@ class RepairService:
 - 허용 이동량 초과.
 - 지원되지 않는 위상 변경 필요.
 - 서로 다른 분할을 만드는 복구안 사이에서 선택 근거가 없음.
+
+## P1 제한적 복구 규약 (`RepairPolicy.enabled=True`)
+
+- 허용 연산 코드: `("RECOMPUTE_SHARED_VERTEX", "ALIGN_COPLANAR_BOUNDARY")` 2종 한정. 타 출처 실제 암교(`SV-G01`, `SV-G03`) 병합은 금지한다.
+- 기본 반복 상한 `maximum_attempts = 2`, `maximum_displacement_m <= snap_limit_m`. 적용 시 새 `WorkingModel`(새 `model_revision`) 및 `ChangeRecord` 생성 후 교차 단계부터 전체 재실행·재검증(`SV-G04`)을 수행한다.
+- 암교 폐쇄나 얇은 실제 블록 소멸 등 파괴적 보정안(`SV-G05`)은 자동 적용을 전면 거부(`FAILED`, `REPAIR_POLICY_VIOLATION`)하고 미적용 보정안의 진단 근거를 `repair_history.json`에 기록한다.
 
 ---
 

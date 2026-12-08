@@ -1038,21 +1038,39 @@ def test_ut_fac_001_002_003_triangle_concave_and_early_vertex_revisit() -> None:
     backend = PythonGeometryBackend(tolerances())
     working = _xy_working(outer=[[-1.0, -1.0], [5.0, -1.0], [5.0, 5.0], [-1.0, 5.0]])
 
-    # UT-FAC-001: Triangle + Square on same surface (touching at edge 1-2? keep disjoint separate edges)
-    tri_net = _surface_network(
+    # UT-FAC-001: Triangle + Square simultaneously on same surface, both positive (CCW) area
+    tri_sq_net = _surface_network(
         [
             np.array([0.0, 0.0, 0.0]),
             np.array([1.0, 0.0, 0.0]),
             np.array([0.0, 1.0, 0.0]),
+            np.array([2.0, 0.0, 0.0]),
+            np.array([3.0, 0.0, 0.0]),
+            np.array([3.0, 1.0, 0.0]),
+            np.array([2.0, 1.0, 0.0]),
         ],
-        [(0, 1, (1,)), (1, 2, (1,)), (2, 0, (1,))],
+        [
+            (0, 1, (1,)),
+            (1, 2, (1,)),
+            (2, 0, (1,)),
+            (3, 4, (1,)),
+            (4, 5, (1,)),
+            (5, 6, (1,)),
+            (6, 3, (1,)),
+        ],
     )
-    tri_view = EdgeCleanupService().build_active_view(tri_net).value
+    tri_view = EdgeCleanupService().build_active_view(tri_sq_net).value
     assert tri_view is not None
     tri_res = FaceTracer(backend).trace(tri_view, working)
     assert tri_res.status == OperationStatus.SUCCESS
     assert tri_res.value is not None
-    assert len(tri_res.value.faces) == 1
+    assert sorted(len(f.outer_loop.edge_ids) for f in tri_res.value.faces) == [3, 4]
+    verts_xyz = {int(v.vertex_id): v.xyz for v in tri_sq_net.vertices.vertices}
+    edges_map = {e.edge_id: e for e in tri_sq_net.edges}
+    for face in tri_res.value.faces:
+        pts = np.array([verts_xyz[int(edges_map[eid].start_vertex_id)][:2] for eid in face.outer_loop.edge_ids])
+        signed = 0.5 * float(np.sum(pts[:, 0] * np.roll(pts[:, 1], -1) - np.roll(pts[:, 0], -1) * pts[:, 1]))
+        assert signed > 0.0
 
     # UT-FAC-002: Concave L-shaped simple polygon
     l_net = _surface_network(
@@ -1081,31 +1099,42 @@ def test_ut_fac_001_002_003_triangle_concave_and_early_vertex_revisit() -> None:
     assert len(l_res.value.faces) == 1
     assert len(l_res.value.faces[0].outer_loop.edge_ids) == 6
 
-    # UT-FAC-003: Two triangles sharing only start vertex 0 (figure-8 walk touches start vertex mid-walk)
-    bowtie_touch_net = _surface_network(
+    # UT-FAC-003: Early vertex revisit without edge revisit (square [0,2]^2 with inscribed diamond)
+    # Every midpoint vertex (1,0), (2,1), (1,2), (0,1) has degree 4; vertex-only closure would cut short.
+    diamond_working = _xy_working(outer=[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]])
+    diamond_net = _surface_network(
         [
-            np.array([1.0, 1.0, 0.0]),  # 0 shared pinch vertex
-            np.array([0.0, 0.0, 0.0]),
-            np.array([2.0, 0.0, 0.0]),
-            np.array([0.0, 2.0, 0.0]),
-            np.array([2.0, 2.0, 0.0]),
+            np.array([0.0, 0.0, 0.0]),  # 0
+            np.array([1.0, 0.0, 0.0]),  # 1
+            np.array([2.0, 0.0, 0.0]),  # 2
+            np.array([2.0, 1.0, 0.0]),  # 3
+            np.array([2.0, 2.0, 0.0]),  # 4
+            np.array([1.0, 2.0, 0.0]),  # 5
+            np.array([0.0, 2.0, 0.0]),  # 6
+            np.array([0.0, 1.0, 0.0]),  # 7
         ],
         [
             (0, 1, (1,)),
             (1, 2, (1,)),
-            (2, 0, (1,)),
-            (0, 3, (1,)),
+            (2, 3, (1,)),
             (3, 4, (1,)),
-            (4, 0, (1,)),
+            (4, 5, (1,)),
+            (5, 6, (1,)),
+            (6, 7, (1,)),
+            (7, 0, (1,)),
+            (1, 3, (1,)),
+            (3, 5, (1,)),
+            (5, 7, (1,)),
+            (7, 1, (1,)),
         ],
     )
-    bt_view = EdgeCleanupService().build_active_view(bowtie_touch_net).value
+    bt_view = EdgeCleanupService().build_active_view(diamond_net).value
     assert bt_view is not None
-    bt_res = FaceTracer(backend).trace(bt_view, working)
-    # Each triangle closes properly without cutting short on vertex 0, and nested negative check may reject pinched outer;
-    # at minimum neither triangle merges across vertex 0 into a 6-edge loop!
-    if bt_res.is_success and bt_res.value is not None:
-        assert all(len(f.outer_loop.edge_ids) == 3 for f in bt_res.value.faces)
+    bt_res = FaceTracer(backend).trace(bt_view, diamond_working)
+    assert bt_res.status == OperationStatus.SUCCESS
+    assert bt_res.value is not None
+    edge_counts = sorted(len(f.outer_loop.edge_ids) for f in bt_res.value.faces)
+    assert edge_counts == [3, 3, 3, 3, 4]
 
 
 def test_ut_fac_004_005_006_rejects_hole_self_intersection_and_bridge() -> None:
@@ -1374,6 +1403,16 @@ def test_ut_blk_001_003_004_005_wedge_ties_and_degenerate_keys() -> None:
     )
     assert res_tiny.status == OperationStatus.UNCERTAIN
     assert any(d.code == "UNCERTAIN_GEOMETRIC_PREDICATE" for d in res_tiny.diagnostics)
+
+    # UT-BLK-004a: Slit/dead-end face cannot self-reverse onto its own opposite FaceUse -> BLOCK_TRACE_STALLED
+    slit_working, slit_arr = make_square_arrangement()
+    slit_res = tracer.trace_shells(
+        FaceCleanupResult(slit_arr, (FaceId(0),), (), ()),
+        slit_working,
+        context=None,
+    )
+    assert slit_res.status == OperationStatus.FAILED
+    assert any(d.code == "BLOCK_TRACE_STALLED" for d in slit_res.diagnostics)
 
     # UT-BLK-005c: same-source duplicate FaceUse tie -> FAILED (INVALID_EDGE_INCIDENCE)
     working_sq, arr_sq = make_square_arrangement()

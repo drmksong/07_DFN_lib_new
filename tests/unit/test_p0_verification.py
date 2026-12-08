@@ -450,6 +450,26 @@ def test_valid_cube_checks_pass(tmp_path) -> None:
         context,
         backend=backend,
     ).status == CheckStatus.PASS
+
+    # Degenerate zero-height box -> FAIL; tiny sub-threshold box (1e-18 m^3) -> INDETERMINATE; missing shell -> FAIL
+    zero_vol_sys = _make_boxes_system(((0.0, 1.0, 0.0, 1.0, 0.5, 0.5),))
+    assert (
+        check_block_volumes(zero_vol_sys, context, backend=backend).status
+        == CheckStatus.FAIL
+    )
+    tiny_vol_sys = _make_boxes_system(((0.0, 1e-6, 0.0, 1e-6, 0.0, 1e-6),))
+    assert (
+        check_block_volumes(tiny_vol_sys, context, backend=backend).status
+        == CheckStatus.INDETERMINATE
+    )
+    missing_shell_sys = replace(
+        system,
+        blocks=(BlockCandidate(BlockId(1), ShellId(999), ()),),
+    )
+    assert (
+        check_block_volumes(missing_shell_sys, context, backend=backend).status
+        == CheckStatus.FAIL
+    )
     assert check_block_connectedness(
         system,
         context,
@@ -900,15 +920,24 @@ def test_p5_19_interface_consistency_rejects_empty_and_mismatched(tmp_path) -> N
 
 
 def test_full_14_check_p0_approval_and_full_report_schema(tmp_path) -> None:
+    from rockblocks.observability.artifacts import FileArtifactStore
+
     system, working, interfaces = cube_system_working_interfaces()
-    full_ids = ("input.source_model", *P0_REQUIRED_CHECK_IDS)
+    full_ids = P0_REQUIRED_CHECK_IDS
     profile = VerificationProfile(
         profile_id="p0-full-14",
         required_check_ids=full_ids,
         maximum_reference_cells=1000,
     )
     config = replace(p0_config(), verification_profile=profile)
-    context = make_context(tmp_path, config=config)
+    run_root = tmp_path / "full_14_run"
+    context = RunContext(
+        run_id="verification-full-14",
+        config=config,
+        artifact_store=FileArtifactStore(run_root),
+        event_sink=NullEventSink(),
+        cancellation=CancellationToken(),
+    )
     backend = PythonGeometryBackend(config.tolerances)
     service = VerificationService(backend)
 
@@ -931,11 +960,12 @@ def test_full_14_check_p0_approval_and_full_report_schema(tmp_path) -> None:
     )
     assert approval.status == OperationStatus.SUCCESS
     assert approval.value is not None
-    report_path = tmp_path / approval.value.verification_report_ref
+    report_path = run_root / approval.value.verification_report_ref
     assert report_path.is_file()
 
-    # P5-20 / P6-01: JSON report preserves run_id, diagnostics, and evidence_refs
+    # P5-20 / P6-01: JSON report preserves artifact_schema_version, run_id, diagnostics, and evidence_refs
     payload = json.loads(report_path.read_text(encoding="utf-8"))
+    assert payload["artifact_schema_version"] == "p0.v1"
     assert payload["run_id"] == context.run_id
     assert payload["profile_id"] == "p0-full-14"
     assert len(payload["checks"]) == 14
