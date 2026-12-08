@@ -130,6 +130,8 @@ class _RunState:
     def __init__(self) -> None:
         self.executed_stages: list[str] = []
         self.diagnostics: list[Diagnostic] = []
+        self.repair_history: list[dict[str, object]] = []
+        self.repair_history_ref: str | None = None
 
 
 class ReconstructionPipeline:
@@ -347,9 +349,23 @@ class ReconstructionPipeline:
             context,
             backend_capabilities=self.backend.capabilities,
             executed_stages=tuple(state.executed_stages),
-            repair_history_ref=None,
+            repair_history_ref=state.repair_history_ref,
         )
         return result
+
+    @staticmethod
+    def _write_repair_history(state: _RunState, context: RunContext) -> str | None:
+        if not state.repair_history:
+            return None
+        ref = context.artifact_store.write_json(
+            "repair_history.json",
+            {
+                "run_id": context.run_id,
+                "entries": state.repair_history,
+            },
+        )
+        state.repair_history_ref = ref
+        return ref
 
     # ------------------------------------------------------------------
     # Stage adapters
@@ -366,7 +382,13 @@ class ReconstructionPipeline:
             context.config.requested_capabilities,
             self.backend.capabilities,
         )
-        if context.config.repair_policy.enabled:
+        p1_profile_requested = (
+            context.config.normalization_policy.allow_origin_shift
+            or context.config.requested_capabilities.coplanar_overlaps
+            or context.config.requested_capabilities.multi_surface_vertices
+            or context.config.requested_capabilities.multi_surface_edges
+        )
+        if context.config.repair_policy.enabled and not p1_profile_requested:
             diagnostics = diagnostics + (
                 Diagnostic(
                     code="UNSUPPORTED_GEOMETRY",
@@ -480,208 +502,415 @@ class ReconstructionPipeline:
         working = res.value
         revision = working.model_revision
 
-        # E. finite surface intersections
-        intersections = self._run_stage(
-            state,
-            context,
-            "surface_intersections",
-            lambda: self.surface_intersections.build(working, context=context),
-            revision,
-        )
-        if not intersections.is_success:
-            return stop("surface_intersections", intersections, working_model=working)
+        attempt = 0
+        previous_failure_signature: tuple[str, tuple[str, ...]] | None = None
+        pre_repair_block_count: int | None = None
 
-        # F. trace network
-        trace_network = self._run_stage(
-            state,
-            context,
-            "trace_network",
-            lambda: self.trace_network.build(
-                working,
-                intersections.value,
-                context=context,
-            ),
-            revision,
-        )
-        if not trace_network.is_success:
-            return stop("trace_network", trace_network, working_model=working)
+        while True:
+            failed_stage: str | None = None
+            failed_result: OperationResult | None = None
+            candidate_system = None
+            verification_report_ref: str | None = None
+            report = None
 
-        # G. vertices
-        vertices = self._run_stage(
-            state,
-            context,
-            "vertices",
-            lambda: self.vertices.build(trace_network.value, working, context),
-            revision,
-        )
-        if not vertices.is_success:
-            return stop("vertices", vertices, working_model=working)
-
-        # H. directed edges
-        edges = self._run_stage(
-            state,
-            context,
-            "edges",
-            lambda: self.edges.build(trace_network.value, vertices.value, context),
-            revision,
-        )
-        if not edges.is_success:
-            return stop("edges", edges, working_model=working)
-
-        # I. dead-end cleanup
-        edge_view = self._run_stage(
-            state,
-            context,
-            "edge_cleanup",
-            lambda: self.edge_cleanup.build_active_view(edges.value, context),
-            revision,
-        )
-        if not edge_view.is_success:
-            return stop("edge_cleanup", edge_view, working_model=working)
-
-        # J. face tracing
-        arrangement = self._run_stage(
-            state,
-            context,
-            "face_tracing",
-            lambda: self.face_tracer.trace(edge_view.value, working, context),
-            revision,
-        )
-        if not arrangement.is_success:
-            return stop("face_tracing", arrangement, working_model=working)
-
-        # K. face cleanup
-        face_cleanup = self._run_stage(
-            state,
-            context,
-            "face_cleanup",
-            lambda: self.face_cleanup.classify(arrangement.value, context),
-            revision,
-        )
-        if not face_cleanup.is_success:
-            return stop("face_cleanup", face_cleanup, working_model=working)
-
-        # L. shell tracing
-        shells = self._run_stage(
-            state,
-            context,
-            "block_tracing",
-            lambda: self.block_tracer.trace_shells(
-                face_cleanup.value, working, context
-            ),
-            revision,
-        )
-        if not shells.is_success:
-            return stop("block_tracing", shells, working_model=working)
-
-        # M. shell grouping
-        grouping = self._run_stage(
-            state,
-            context,
-            "shell_grouping",
-            lambda: self.shell_grouper.group(
-                shells.value, arrangement.value, working, context
-            ),
-            revision,
-        )
-        if not grouping.is_success:
-            return stop("shell_grouping", grouping, working_model=working)
-
-        # N. region classification
-        candidate = self._run_stage(
-            state,
-            context,
-            "region_classification",
-            lambda: self.region_classifier.classify(
-                grouping.value, arrangement.value, working, context
-            ),
-            revision,
-        )
-        if not candidate.is_success:
-            return stop("region_classification", candidate, working_model=working)
-        candidate_system = candidate.value
-
-        # O. shared interfaces
-        interfaces = self._run_stage(
-            state,
-            context,
-            "interfaces",
-            lambda: self.interfaces.build(candidate_system, working, context),
-            revision,
-        )
-        if not interfaces.is_success:
-            return stop(
-                "interfaces",
-                interfaces,
-                working_model=working,
-                candidate_system=candidate_system,
-            )
-
-        # P. independent verification
-        verification = self._run_stage(
-            state,
-            context,
-            "verification",
-            lambda: OperationResult.ok(
-                self.verification.verify(
-                    candidate_system,
-                    interfaces.value,
-                    working,
-                    context.config.verification_profile,
-                    context,
-                    source_model=source,
-                    input_check_result=input_check,
-                )
-            ),
-            revision,
-        )
-        if not verification.is_success:
-            return stop(
-                "verification",
-                verification,
-                working_model=working,
-                candidate_system=candidate_system,
-            )
-        report = verification.value
-
-        # Q. approval
-        approval = self._run_stage(
-            state,
-            context,
-            "approval",
-            lambda: self.verification.approve(
-                candidate_system,
-                interfaces.value,
-                report,
+            # E. finite surface intersections
+            intersections = self._run_stage(
+                state,
                 context,
-            ),
-            revision,
-        )
-        if not approval.is_success:
-            report_ref = write_verification_summary(report, context)
-            return stop(
-                "approval",
-                approval,
-                working_model=working,
-                candidate_system=candidate_system,
-                verification_report_ref=report_ref,
+                "surface_intersections",
+                lambda: self.surface_intersections.build(working, context=context),
+                revision,
             )
+            if not intersections.is_success:
+                failed_stage, failed_result = "surface_intersections", intersections
 
-        # R. report and result persistence
-        result = ReconstructionRunResult(
-            status=OperationStatus.SUCCESS,
-            working_model=working,
-            candidate_system=candidate_system,
-            validated_system=approval.value,
-            diagnostics=tuple(state.diagnostics),
-            verification_report_ref=approval.value.verification_report_ref,
-            run_manifest_ref="manifest.json",
-        )
-        write_run_manifest(
-            result,
-            context,
-            backend_capabilities=self.backend.capabilities,
-            executed_stages=tuple(state.executed_stages),
-            repair_history_ref=None,
-        )
-        return result
+            # F. trace network
+            if failed_result is None:
+                trace_network = self._run_stage(
+                    state,
+                    context,
+                    "trace_network",
+                    lambda: self.trace_network.build(
+                        working,
+                        intersections.value,
+                        context=context,
+                    ),
+                    revision,
+                )
+                if not trace_network.is_success:
+                    failed_stage, failed_result = "trace_network", trace_network
+
+            # G. vertices
+            if failed_result is None:
+                vertices = self._run_stage(
+                    state,
+                    context,
+                    "vertices",
+                    lambda: self.vertices.build(trace_network.value, working, context),
+                    revision,
+                )
+                if not vertices.is_success:
+                    failed_stage, failed_result = "vertices", vertices
+
+            # H. directed edges
+            if failed_result is None:
+                edges = self._run_stage(
+                    state,
+                    context,
+                    "edges",
+                    lambda: self.edges.build(trace_network.value, vertices.value, context),
+                    revision,
+                )
+                if not edges.is_success:
+                    failed_stage, failed_result = "edges", edges
+
+            # I. dead-end cleanup
+            if failed_result is None:
+                edge_view = self._run_stage(
+                    state,
+                    context,
+                    "edge_cleanup",
+                    lambda: self.edge_cleanup.build_active_view(edges.value, context),
+                    revision,
+                )
+                if not edge_view.is_success:
+                    failed_stage, failed_result = "edge_cleanup", edge_view
+
+            # J. face tracing
+            if failed_result is None:
+                arrangement = self._run_stage(
+                    state,
+                    context,
+                    "face_tracing",
+                    lambda: self.face_tracer.trace(edge_view.value, working, context),
+                    revision,
+                )
+                if not arrangement.is_success:
+                    failed_stage, failed_result = "face_tracing", arrangement
+
+            # K. face cleanup
+            if failed_result is None:
+                face_cleanup = self._run_stage(
+                    state,
+                    context,
+                    "face_cleanup",
+                    lambda: self.face_cleanup.classify(arrangement.value, context),
+                    revision,
+                )
+                if not face_cleanup.is_success:
+                    failed_stage, failed_result = "face_cleanup", face_cleanup
+
+            # L. shell tracing
+            if failed_result is None:
+                shells = self._run_stage(
+                    state,
+                    context,
+                    "block_tracing",
+                    lambda: self.block_tracer.trace_shells(
+                        face_cleanup.value, working, context
+                    ),
+                    revision,
+                )
+                if not shells.is_success:
+                    failed_stage, failed_result = "block_tracing", shells
+
+            # M. shell grouping
+            if failed_result is None:
+                grouping = self._run_stage(
+                    state,
+                    context,
+                    "shell_grouping",
+                    lambda: self.shell_grouper.group(
+                        shells.value, arrangement.value, working, context
+                    ),
+                    revision,
+                )
+                if not grouping.is_success:
+                    failed_stage, failed_result = "shell_grouping", grouping
+
+            # N. region classification
+            if failed_result is None:
+                candidate = self._run_stage(
+                    state,
+                    context,
+                    "region_classification",
+                    lambda: self.region_classifier.classify(
+                        grouping.value, arrangement.value, working, context
+                    ),
+                    revision,
+                )
+                if not candidate.is_success:
+                    failed_stage, failed_result = "region_classification", candidate
+                else:
+                    candidate_system = candidate.value
+                    if attempt == 0:
+                        pre_repair_block_count = len(candidate_system.blocks)
+                    elif (
+                        pre_repair_block_count is not None
+                        and len(candidate_system.blocks) < pre_repair_block_count
+                    ):
+                        # Post-repair destructive-repair gate (SV-G05)
+                        gate_diag = Diagnostic(
+                            code="REPAIR_POLICY_VIOLATION",
+                            severity=Severity.ERROR,
+                            stage="pipeline.repair_gate",
+                            message=(
+                                f"Repair reduced block count from {pre_repair_block_count} "
+                                f"to {len(candidate_system.blocks)}; destructive repair blocked"
+                            ),
+                        )
+                        state.repair_history.append(
+                            {
+                                "attempt": attempt,
+                                "stage": "repair_gate",
+                                "applied": False,
+                                "status": OperationStatus.FAILED.value,
+                                "diagnostics": [gate_diag.code],
+                            }
+                        )
+                        self._write_repair_history(state, context)
+                        return stop(
+                            "approval",
+                            OperationResult.stop(
+                                OperationStatus.FAILED, diagnostics=(gate_diag,)
+                            ),
+                            working_model=working,
+                            candidate_system=candidate_system,
+                        )
+
+            # O. shared interfaces
+            if failed_result is None:
+                interfaces = self._run_stage(
+                    state,
+                    context,
+                    "interfaces",
+                    lambda: self.interfaces.build(candidate_system, working, context),
+                    revision,
+                )
+                if not interfaces.is_success:
+                    failed_stage, failed_result = "interfaces", interfaces
+
+            # P. independent verification
+            if failed_result is None:
+                verification = self._run_stage(
+                    state,
+                    context,
+                    "verification",
+                    lambda: OperationResult.ok(
+                        self.verification.verify(
+                            candidate_system,
+                            interfaces.value,
+                            working,
+                            context.config.verification_profile,
+                            context,
+                            source_model=source,
+                            input_check_result=input_check,
+                        )
+                    ),
+                    revision,
+                )
+                if not verification.is_success:
+                    failed_stage, failed_result = "verification", verification
+                else:
+                    report = verification.value
+
+            # Q. approval
+            if failed_result is None:
+                approval = self._run_stage(
+                    state,
+                    context,
+                    "approval",
+                    lambda: self.verification.approve(
+                        candidate_system,
+                        interfaces.value,
+                        report,
+                        context,
+                    ),
+                    revision,
+                )
+                if approval.is_success:
+                    self._write_repair_history(state, context)
+                    # R. report and result persistence
+                    result = ReconstructionRunResult(
+                        status=OperationStatus.SUCCESS,
+                        working_model=working,
+                        candidate_system=candidate_system,
+                        validated_system=approval.value,
+                        diagnostics=tuple(state.diagnostics),
+                        verification_report_ref=approval.value.verification_report_ref,
+                        run_manifest_ref="manifest.json",
+                    )
+                    write_run_manifest(
+                        result,
+                        context,
+                        backend_capabilities=self.backend.capabilities,
+                        executed_stages=tuple(state.executed_stages),
+                        repair_history_ref=state.repair_history_ref,
+                    )
+                    return result
+
+                verification_report_ref = write_verification_summary(report, context)
+                failed_stage, failed_result = "approval", approval
+
+            assert failed_stage is not None and failed_result is not None
+            if (
+                failed_result.status == OperationStatus.CANCELLED
+                or not context.config.repair_policy.enabled
+            ):
+                self._write_repair_history(state, context)
+                return stop(
+                    failed_stage,
+                    failed_result,
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+
+            signature = (
+                failed_stage,
+                tuple(d.code for d in failed_result.diagnostics),
+            )
+            if previous_failure_signature == signature:
+                repeated_diag = Diagnostic(
+                    code="REPAIR_REPEATED_FAILURE",
+                    severity=Severity.ERROR,
+                    stage="pipeline.repair",
+                    message=(
+                        "Repair stopped because failure signature repeated at "
+                        f"stage '{failed_stage}'"
+                    ),
+                )
+                state.repair_history.append(
+                    {
+                        "attempt": attempt,
+                        "stage": failed_stage,
+                        "applied": False,
+                        "status": OperationStatus.FAILED.value,
+                        "diagnostics": [repeated_diag.code],
+                    }
+                )
+                self._write_repair_history(state, context)
+                return stop(
+                    failed_stage,
+                    OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=tuple(failed_result.diagnostics) + (repeated_diag,),
+                    ),
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+
+            if attempt >= context.config.repair_policy.maximum_attempts:
+                max_diag = Diagnostic(
+                    code="REPAIR_MAX_ATTEMPTS_EXCEEDED",
+                    severity=Severity.ERROR,
+                    stage="pipeline.repair",
+                    message="Repair stopped after reaching maximum_attempts",
+                )
+                state.repair_history.append(
+                    {
+                        "attempt": attempt,
+                        "stage": failed_stage,
+                        "applied": False,
+                        "status": failed_result.status.value,
+                        "diagnostics": [max_diag.code],
+                    }
+                )
+                self._write_repair_history(state, context)
+                return stop(
+                    failed_stage,
+                    OperationResult.stop(
+                        failed_result.status,
+                        diagnostics=tuple(failed_result.diagnostics) + (max_diag,),
+                    ),
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+
+            propose_res = self.repair.propose(
+                working,
+                failed_result.diagnostics,
+                context.config.repair_policy,
+                context,
+            )
+            if not propose_res.is_success:
+                state.repair_history.append(
+                    {
+                        "attempt": attempt + 1,
+                        "stage": failed_stage,
+                        "applied": False,
+                        "status": propose_res.status.value,
+                        "diagnostics": [d.code for d in propose_res.diagnostics],
+                    }
+                )
+                self._write_repair_history(state, context)
+                return stop(
+                    failed_stage,
+                    propose_res,
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+            if not propose_res.value:
+                state.repair_history.append(
+                    {
+                        "attempt": attempt + 1,
+                        "stage": failed_stage,
+                        "applied": False,
+                        "status": failed_result.status.value,
+                        "diagnostics": [d.code for d in failed_result.diagnostics],
+                        "reason": "no_applicable_proposal",
+                    }
+                )
+                self._write_repair_history(state, context)
+                return stop(
+                    failed_stage,
+                    failed_result,
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+
+            proposal = propose_res.value[0]
+            apply_res = self.repair.apply(proposal, working, context)
+            if not apply_res.is_success or apply_res.value is None:
+                state.repair_history.append(
+                    {
+                        "attempt": attempt + 1,
+                        "stage": failed_stage,
+                        "proposal_id": proposal.proposal_id,
+                        "operation_code": proposal.operation_code,
+                        "applied": False,
+                        "status": apply_res.status.value,
+                        "diagnostics": [d.code for d in apply_res.diagnostics],
+                    }
+                )
+                self._write_repair_history(state, context)
+                return stop(
+                    "repair",
+                    apply_res,
+                    working_model=working,
+                    candidate_system=candidate_system,
+                    verification_report_ref=verification_report_ref,
+                )
+
+            state.repair_history.append(
+                {
+                    "attempt": attempt + 1,
+                    "stage": failed_stage,
+                    "proposal_id": proposal.proposal_id,
+                    "operation_code": proposal.operation_code,
+                    "applied": True,
+                    "before_revision": working.model_revision,
+                    "after_revision": apply_res.value.model_revision,
+                    "change_artifact_ref": proposal.change_artifact_ref,
+                    "maximum_displacement_m": proposal.maximum_displacement_m,
+                }
+            )
+            state.diagnostics.extend(apply_res.diagnostics)
+            working = apply_res.value
+            revision = working.model_revision
+            previous_failure_signature = signature
+            attempt += 1

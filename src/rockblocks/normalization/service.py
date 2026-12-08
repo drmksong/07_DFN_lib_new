@@ -280,10 +280,16 @@ class NormalizationService:
                     ),
                 ),
             )
+        p1_profile_requested = (
+            policy.allow_origin_shift
+            or policy.allow_coplanar_consolidation
+            or context.config.requested_capabilities.coplanar_overlaps
+            or context.config.requested_capabilities.multi_surface_vertices
+            or context.config.requested_capabilities.multi_surface_edges
+        )
         if (
             policy.allow_coordinate_changes
-            and not policy.allow_origin_shift
-            and not policy.allow_coplanar_consolidation
+            and not p1_profile_requested
         ):
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
@@ -296,7 +302,7 @@ class NormalizationService:
                     ),
                 ),
             )
-        if policy.allow_vertex_snapping:
+        if policy.allow_vertex_snapping and not p1_profile_requested:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(

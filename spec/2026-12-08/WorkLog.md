@@ -373,3 +373,32 @@
 
 ### 4. 재개 방법
 - 집에서 작업을 이어갈 때 Copilot으로 **P1-05** 구현을 완료하고(`P1-05_Handoff.md` 작성 권장), Gemini에게 `"P1-05 구현 완료했어. 테스트 진행해줘"`라고 요청하면 바로 이어서 검증을 수행할 수 있습니다.
+
+---
+
+## 2026-12-08 (야간 이어하기) — P1-05, P1-06 구현 및 Gate E1 완료
+
+### 1. P1-05 제한적 복구(`RepairService`) 및 파이프라인 반복 제어 — **완료**
+- **변경/추가 파일**:
+  - `src/rockblocks/repair/service.py`: `P1_ALLOWED_REPAIR_CODES` (`RECOMPUTE_SHARED_VERTEX`, `ALIGN_COPLANAR_BOUNDARY`) 한정, P0 컨텍스트 `UNSUPPORTED` 회귀 보존, P1 복구 제안(`repairs/proposal_*.json` 생성) 및 정책/이동량/원본출처/파괴적 보정(`CLOSE_ROCK_BRIDGE`, `COLLAPSE_THIN_BLOCK` 등) 거부(`REPAIR_POLICY_VIOLATION`), 적용 시 `model_revision` 갱신(`-r1`) 및 `ChangeRecord` 추가.
+  - `src/rockblocks/normalization/service.py`: P1 프로파일 요청 시 `allow_vertex_snapping=True` 허용(P0에서는 `UNSUPPORTED` 유지).
+  - `src/rockblocks/application/pipeline.py`: `maximum_attempts=2` 복구 루프, 동일 실패 시그니처 반복 시 `REPAIR_REPEATED_FAILURE` 즉시 중단, 재실행 시 Stage E(`surface_intersections`)부터 전체 재검증·재승인, `repair_history.json` 영속화, Stage N(`region_classification`) 직후 파괴적 블록 축소 차단 게이트(`REPAIR_POLICY_VIOLATION`) 추가.
+  - `tests/system_verification/repair/test_p1_repair_and_gaps.py` (신설): `SV-G01`~`SV-G05`, `IT-005` 총 9건 추가 및 전수 통과.
+
+### 2. P1-06 독립 검증기 일반화(`system_checks.py`) & 확장 불변성 — **완료**
+- **변경/추가 파일**:
+  - `src/rockblocks/verification/system_checks.py`:
+    - `_extract_boundary_and_cut_planes`: `cut_planes`도 `_deduplicate_planes()`로 고유 지지 평면 단위 1회 절단 보장.
+    - `_subtract_triangle_2d` 및 `_build_reference_regions`: 공면 패치 삼각형들을 2D 차집합으로 정확히 합집합 커버리지 판정하여 중첩 패치 이중 합산 방지 및 `1e-6 m` 실제 암교 보존(`uncovered_area > max(area_tol, 1e-12 * common_area)`).
+    - `check_interior_overlaps`: 비볼록 블록의 AABB 중첩 시 `CheckStatus.INDETERMINATE` (`UNSUPPORTED_GEOMETRY`) 반환.
+  - `tests/unit/test_p1_system_checks.py` (신설): 공면 중첩 2D 합집합 + `1e-6` 암교, `maximum_reference_cells` 초과(`RESOURCE_LIMIT`), 비볼록 AABB 중첩(`INDETERMINATE`) 단위 테스트 3건.
+  - `tests/system_verification/invariance/test_p1_extended_invariance.py` (신설): `SV-I01~I04`(순서 순열, 시작 정점 회전, 방향 반전, SourceId 변경)의 `SV-C02`(공면) 및 `SV-D01`(4면 동점) 변형 2건.
+
+### 3. Gate E1 최종 검증 결과
+- `compileall -q src tests`: **PASS** (`exit code 0`)
+- `pytest -q tests/unit`: **105 passed**
+- `pytest -q tests/integration`: **12 passed**
+- `pytest -q tests/system_verification -m p0`: **38 passed**, 26 deselected
+- `pytest -q tests/system_verification`: **64 passed**
+- `pytest -q` (전체 스위트): **181 passed**, `SKIPPED` 0건 (33.24s)
+- **판정**: **P1 (Gate E1) 완료** — P0 회귀 불변 및 Gate E1 필수 시험(`SV-C01~C04`, `SV-D01~D02`, `SV-G01~G05`, `SV-R02`, `IT-005`, 확장 `SV-I01~I04`) 전수 통과.

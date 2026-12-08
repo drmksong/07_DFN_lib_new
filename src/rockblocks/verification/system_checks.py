@@ -521,7 +521,7 @@ def _extract_boundary_and_cut_planes(
 
     return (
         _deduplicate_planes(boundary_planes, tolerance_m, angle_tol),
-        tuple(cut_planes),
+        _deduplicate_planes(cut_planes, tolerance_m, angle_tol),
         tuple(joint_surfaces),
         None,
     )
@@ -630,6 +630,61 @@ def _cell_face_polygon_2d(
     if _area_2d(pts2) < 0.0:
         pts2.reverse()
     return pts2
+
+
+def _clip_half_plane_2d(
+    poly: Sequence[np.ndarray],
+    edge_a: np.ndarray,
+    edge_b: np.ndarray,
+    *,
+    keep_left: bool,
+) -> list[np.ndarray]:
+    if len(poly) < 3:
+        return []
+    edge_vec = edge_b - edge_a
+    sign = 1.0 if keep_left else -1.0
+
+    def _side(pt: np.ndarray) -> float:
+        rel = pt - edge_a
+        return sign * float(edge_vec[0] * rel[1] - edge_vec[1] * rel[0])
+
+    output: list[np.ndarray] = []
+    prev = poly[-1]
+    prev_val = _side(prev)
+    for curr in poly:
+        curr_val = _side(curr)
+        if curr_val >= 0.0:
+            if prev_val < 0.0:
+                denom = prev_val - curr_val
+                t = 0.0 if abs(denom) <= 1e-30 else prev_val / denom
+                output.append(prev + t * (curr - prev))
+            output.append(curr)
+        elif prev_val >= 0.0:
+            denom = prev_val - curr_val
+            t = 0.0 if abs(denom) <= 1e-30 else prev_val / denom
+            output.append(prev + t * (curr - prev))
+        prev, prev_val = curr, curr_val
+    return output
+
+
+def _subtract_triangle_2d(
+    poly: list[np.ndarray],
+    tri: tuple[np.ndarray, np.ndarray, np.ndarray],
+    area_tol: float,
+) -> list[list[np.ndarray]]:
+    a, b, c = tri
+    if _area_2d([a, b, c]) < 0.0:
+        b, c = c, b
+    outside_pieces: list[list[np.ndarray]] = []
+    current: list[np.ndarray] = poly
+    for ea, eb in ((a, b), (b, c), (c, a)):
+        outside = _clip_half_plane_2d(current, ea, eb, keep_left=False)
+        if len(outside) >= 3 and abs(_area_2d(outside)) > area_tol:
+            outside_pieces.append(outside)
+        current = _clip_half_plane_2d(current, ea, eb, keep_left=True)
+        if len(current) < 3 or abs(_area_2d(current)) <= area_tol:
+            break
+    return outside_pieces
 
 
 def _build_reference_regions(
@@ -748,8 +803,10 @@ def _build_reference_regions(
             if common_area <= area_tol:
                 continue
 
-            covered_area = 0.0
+            uncovered_pieces: list[list[np.ndarray]] = [common_poly]
             for js in joint_surfaces:
+                if not uncovered_pieces:
+                    break
                 if not isinstance(js.region, PolygonRegion):
                     continue
                 jn = js.region.frame.basis_xyz[:, 2]
@@ -771,10 +828,17 @@ def _build_reference_regions(
                 if not j_tris:
                     continue
                 for tri in j_tris:
-                    clipped = _clip_convex_2d(common_poly, [tri[0], tri[1], tri[2]])
-                    covered_area += abs(_area_2d(clipped))
+                    next_pieces: list[list[np.ndarray]] = []
+                    for piece in uncovered_pieces:
+                        next_pieces.extend(
+                            _subtract_triangle_2d(piece, (tri[0], tri[1], tri[2]), area_tol)
+                        )
+                    uncovered_pieces = next_pieces
+                    if not uncovered_pieces:
+                        break
 
-            if common_area - covered_area > max(area_tol, 1e-6 * common_area):
+            uncovered_area = sum(abs(_area_2d(piece)) for piece in uncovered_pieces)
+            if uncovered_area > max(area_tol, 1e-12 * common_area):
                 _union(i, j)
 
     roots = sorted({_find(i) for i in range(num_cells)})
@@ -1121,20 +1185,19 @@ def check_interior_overlaps(
                         ),
                     ),
                 )
-            if first_location.value >= 0 and second_location.value >= 0:
-                return _result(
-                    "system.interior_overlaps",
-                    CheckStatus.INDETERMINATE,
-                    "non-convex AABB boundary overlap ambiguity",
-                    (
-                        Diagnostic(
-                            code="UNSUPPORTED_GEOMETRY",
-                            severity=Severity.WARNING,
-                            stage="verification.system_checks",
-                            message="Cannot prove non-overlap for non-convex blocks with touching bounds",
-                        ),
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "non-convex AABB overlap ambiguity",
+                (
+                    Diagnostic(
+                        code="UNSUPPORTED_GEOMETRY",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Cannot prove non-overlap for non-convex blocks with overlapping bounds",
                     ),
-                )
+                ),
+            )
 
     return _result(
         "system.interior_overlaps",
