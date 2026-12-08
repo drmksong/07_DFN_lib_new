@@ -47,7 +47,12 @@ def block_volumes(
             system.arrangement,
         )
         assert measured.is_success and measured.value is not None
-        volumes.append(measured.value.value)
+        vol = float(measured.value.value)
+        for cav_id in block.cavity_shell_ids:
+            cav_measured = backend.measure_shell(shells[cav_id], system.arrangement)
+            assert cav_measured.is_success and cav_measured.value is not None
+            vol += float(cav_measured.value.value)
+        volumes.append(vol)
     return tuple(sorted(volumes))
 
 

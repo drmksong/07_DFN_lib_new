@@ -384,7 +384,8 @@ class VerificationService:
             used_face_ids = {
                 face_use.face_id
                 for block in system.blocks
-                for shell in (shells_by_id.get(block.outer_shell_id),)
+                for shell_id in (block.outer_shell_id, *block.cavity_shell_ids)
+                for shell in (shells_by_id.get(shell_id),)
                 if shell is not None
                 for face_use in shell.face_uses
             }

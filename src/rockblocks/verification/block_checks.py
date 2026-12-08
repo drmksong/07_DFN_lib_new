@@ -189,10 +189,11 @@ def check_block_volumes(
             ),
         )
 
+    allow_multiple = context.config.requested_capabilities.multiple_shells
     threshold = context.config.tolerances.degenerate_volume_m3
     shells = {shell.shell_id: shell for shell in system.shells}
     for block in system.blocks:
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not allow_multiple:
             return CheckResult(
                 check_id="block.volumes",
                 status=CheckStatus.INDETERMINATE,
@@ -237,6 +238,53 @@ def check_block_volumes(
                 diagnostics=measure.diagnostics,
             )
         volume = float(measure.value.value)
+        for cavity_shell_id in block.cavity_shell_ids:
+            cav_shell = shells.get(cavity_shell_id)
+            if cav_shell is None:
+                return CheckResult(
+                    check_id="block.volumes",
+                    status=CheckStatus.FAIL,
+                    method="cavity shell reference",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Block references an unknown cavity shell",
+                        ),
+                    ),
+                )
+            cav_measure = backend.measure_shell(cav_shell, system.arrangement)
+            if cav_measure.status == OperationStatus.FAILED:
+                return CheckResult(
+                    check_id="block.volumes",
+                    status=CheckStatus.FAIL,
+                    method="backend cavity shell volume",
+                    diagnostics=cav_measure.diagnostics,
+                )
+            if not cav_measure.is_success or cav_measure.value is None:
+                return CheckResult(
+                    check_id="block.volumes",
+                    status=CheckStatus.INDETERMINATE,
+                    method="backend cavity shell volume",
+                    diagnostics=cav_measure.diagnostics,
+                )
+            cav_vol = float(cav_measure.value.value)
+            if not np.isfinite(cav_vol) or cav_vol >= 0.0:
+                return CheckResult(
+                    check_id="block.volumes",
+                    status=CheckStatus.FAIL,
+                    method="negative cavity shell signed volume validation",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Cavity shell must enclose negative signed volume",
+                        ),
+                    ),
+                )
+            volume += cav_vol
         if not np.isfinite(volume) or volume <= 0.0:
             return CheckResult(
                 check_id="block.volumes",
@@ -311,8 +359,10 @@ def check_block_connectedness(
         for edge in system.arrangement.network.edges
     }
     face_to_edge_pairs: dict[int, set[tuple[int, int]]] = {}
+    face_to_vertices: dict[int, set[int]] = {}
     for face in system.arrangement.faces:
         pairs: set[tuple[int, int]] = set()
+        f_verts: set[int] = set()
         for edge_id in face.outer_loop.edge_ids:
             edge = edge_by_id.get(int(edge_id))
             if edge is None:
@@ -332,11 +382,16 @@ def check_block_connectedness(
             u = int(edge.start_vertex_id)
             v = int(edge.end_vertex_id)
             pairs.add((u, v) if u < v else (v, u))
+            f_verts.add(u)
+            f_verts.add(v)
         face_to_edge_pairs[int(face.face_id)] = pairs
+        face_to_vertices[int(face.face_id)] = f_verts
 
+    allow_multiple = context.config.requested_capabilities.multiple_shells
+    allow_nonmanifold = context.config.requested_capabilities.nonmanifold_contacts
     shells = {shell.shell_id: shell for shell in system.shells}
     for block in system.blocks:
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not allow_multiple:
             return CheckResult(
                 check_id="block.connectedness",
                 status=CheckStatus.INDETERMINATE,
@@ -365,45 +420,97 @@ def check_block_connectedness(
                     ),
                 ),
             )
-        unseen = {int(face_use.face_id) for face_use in shell.face_uses}
-        if not unseen or any(fid not in face_to_edge_pairs for fid in unseen):
-            return CheckResult(
-                check_id="block.connectedness",
-                status=CheckStatus.FAIL,
-                method="edge-sharing face graph connectivity",
-                diagnostics=(
-                    Diagnostic(
-                        code="INVALID_EDGE_INCIDENCE",
-                        severity=Severity.ERROR,
-                        stage="verification.block_checks",
-                        message="Block shell has empty or invalid face uses",
+        block_shells = [shell]
+        outer_vertices = {
+            vid
+            for fu in shell.face_uses
+            for vid in face_to_vertices.get(int(fu.face_id), set())
+        }
+        for cav_id in block.cavity_shell_ids:
+            cav_shell = shells.get(cav_id)
+            if cav_shell is None:
+                return CheckResult(
+                    check_id="block.connectedness",
+                    status=CheckStatus.FAIL,
+                    method="cavity shell reference",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Block references an unknown cavity shell",
+                        ),
                     ),
-                ),
-            )
-        stack = [min(unseen)]
-        while stack:
-            current = stack.pop()
-            if current not in unseen:
-                continue
-            unseen.remove(current)
-            current_pairs = face_to_edge_pairs[current]
-            for other in list(unseen):
-                if current_pairs & face_to_edge_pairs[other]:
-                    stack.append(other)
-        if unseen:
-            return CheckResult(
-                check_id="block.connectedness",
-                status=CheckStatus.FAIL,
-                method="edge-sharing single-shell face graph connectivity",
-                diagnostics=(
-                    Diagnostic(
-                        code="NONMANIFOLD_BOUNDARY",
-                        severity=Severity.ERROR,
-                        stage="verification.block_checks",
-                        message="Block edge-sharing face graph is disconnected",
+                )
+            if not allow_nonmanifold:
+                cav_vertices = {
+                    vid
+                    for fu in cav_shell.face_uses
+                    for vid in face_to_vertices.get(int(fu.face_id), set())
+                }
+                if outer_vertices & cav_vertices:
+                    return CheckResult(
+                        check_id="block.connectedness",
+                        status=CheckStatus.INDETERMINATE,
+                        method="non-manifold outer/cavity contact check",
+                        diagnostics=(
+                            Diagnostic(
+                                code="UNSUPPORTED_NONMANIFOLD",
+                                severity=Severity.WARNING,
+                                stage="verification.block_checks",
+                                message="Outer and cavity shells touch at a vertex or edge without nonmanifold_contacts",
+                            ),
+                        ),
+                    )
+            block_shells.append(cav_shell)
+
+        for component_shell in block_shells:
+            unseen = {int(face_use.face_id) for face_use in component_shell.face_uses}
+            if not unseen or any(fid not in face_to_edge_pairs for fid in unseen):
+                return CheckResult(
+                    check_id="block.connectedness",
+                    status=CheckStatus.FAIL,
+                    method="edge-sharing face graph connectivity",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Block shell has empty or invalid face uses",
+                        ),
                     ),
-                ),
-            )
+                )
+            # Only traverse manifold edges (incident to exactly 2 faces in this shell)
+            # so two volume lobes touching along a 4-face pinch edge remain disconnected.
+            edge_degree: dict[tuple[int, int], int] = {}
+            for fid in unseen:
+                for pair in face_to_edge_pairs[fid]:
+                    edge_degree[pair] = edge_degree.get(pair, 0) + 1
+            manifold_pairs = {pair for pair, deg in edge_degree.items() if deg == 2}
+            stack = [min(unseen)]
+            while stack:
+                current = stack.pop()
+                if current not in unseen:
+                    continue
+                unseen.remove(current)
+                current_pairs = face_to_edge_pairs[current] & manifold_pairs
+                for other in list(unseen):
+                    if current_pairs & face_to_edge_pairs[other]:
+                        stack.append(other)
+            if unseen:
+                return CheckResult(
+                    check_id="block.connectedness",
+                    status=CheckStatus.FAIL,
+                    method="manifold edge-sharing volume connectivity",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Block volume is disconnected or pinched along a non-manifold edge",
+                        ),
+                    ),
+                )
 
         ok, status, diags = _verify_interior_separation(
             block,
@@ -460,10 +567,11 @@ def check_shell_orientation(
                 diagnostics=prereq.diagnostics,
             )
 
+    allow_multiple = context.config.requested_capabilities.multiple_shells
     area_tol = context.config.tolerances.degenerate_area_m2
     shells = {shell.shell_id: shell for shell in system.shells}
     for block in system.blocks:
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not allow_multiple:
             return CheckResult(
                 check_id="block.shell_orientation",
                 status=CheckStatus.INDETERMINATE,
@@ -525,6 +633,41 @@ def check_shell_orientation(
                     ),
                 ),
             )
+        for cav_id in block.cavity_shell_ids:
+            cav_shell = shells.get(cav_id)
+            if cav_shell is None:
+                return CheckResult(
+                    check_id="block.shell_orientation",
+                    status=CheckStatus.FAIL,
+                    method="cavity shell reference validation",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Block references an unknown cavity shell",
+                        ),
+                    ),
+                )
+            cav_signed = _independent_signed_volume(
+                cav_shell,
+                system.arrangement,
+                area_tol,
+            )
+            if cav_signed is None or cav_signed >= 0.0:
+                return CheckResult(
+                    check_id="block.shell_orientation",
+                    status=CheckStatus.FAIL,
+                    method="inward cavity shell signed volume",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.block_checks",
+                            message="Cavity shell must be oriented with inward normals",
+                        ),
+                    ),
+                )
     return CheckResult(
         check_id="block.shell_orientation",
         status=CheckStatus.PASS,

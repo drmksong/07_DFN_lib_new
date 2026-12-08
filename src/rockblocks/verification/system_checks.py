@@ -14,8 +14,13 @@ from rockblocks.domain.geometry import PolygonRegion
 from rockblocks.domain.topology import FacePatch
 from rockblocks.domain.verification import CheckResult
 from rockblocks.domain.working import CuttingSurface, WorkingModel
-from rockblocks.geometry._triangulation import _triangulate_polygon_3d, triangulate_polygon_2d
+from rockblocks.geometry._triangulation import (
+    _triangulate_polygon_3d,
+    triangulate_polygon_2d,
+    triangulate_polygon_with_holes_2d,
+)
 from rockblocks.geometry.backend.protocol import GeometryBackend
+from rockblocks.verification.geometry_checks import check_self_intersections
 
 
 def _result(
@@ -824,7 +829,22 @@ def _build_reference_regions(
                     np.array([float(np.dot(pt - sep_o, axis_x)), float(np.dot(pt - sep_o, axis_y))])
                     for pt in pts3
                 ]
-                j_tris = triangulate_polygon_2d(j_pts2, area_tol=area_tol)
+                j_holes2 = [
+                    [
+                        np.array([float(np.dot(pt - sep_o, axis_x)), float(np.dot(pt - sep_o, axis_y))])
+                        for pt in (
+                            np.asarray(hole_uv, dtype=float)
+                            @ js.region.frame.basis_xyz[:, :2].T
+                            + jo
+                        )
+                    ]
+                    for hole_uv in js.region.hole_loops_uv
+                ]
+                j_tris = triangulate_polygon_with_holes_2d(
+                    j_pts2,
+                    j_holes2,
+                    area_tol=area_tol,
+                )
                 if not j_tris:
                     continue
                 for tri in j_tris:
@@ -1028,6 +1048,92 @@ def check_duplicate_blocks(
     )
 
 
+def _block_interior_probes(
+    block,
+    system: CandidateBlockSystem,
+    area_tol: float,
+    pos_tol: float,
+    backend: GeometryBackend,
+) -> list[np.ndarray]:
+    shells_by_id = {shell.shell_id: shell for shell in system.shells}
+    faces_by_id = {face.face_id: face for face in system.arrangement.faces}
+    edges_by_id = {edge.edge_id: edge for edge in system.arrangement.network.edges}
+    verts_by_id = {
+        v.vertex_id: np.asarray(v.xyz, dtype=float)
+        for v in system.arrangement.network.vertices.vertices
+    }
+    probes: list[np.ndarray] = []
+    for shell_id in (block.outer_shell_id, *block.cavity_shell_ids):
+        shell = shells_by_id.get(shell_id)
+        if shell is None:
+            continue
+        for face_use in shell.face_uses:
+            face = faces_by_id.get(face_use.face_id)
+            if face is None:
+                continue
+            ordered = (
+                face.outer_loop.edge_ids
+                if face_use.orientation == 1
+                else tuple(reversed(face.outer_loop.edge_ids))
+            )
+            coords = [
+                verts_by_id[
+                    edges_by_id[eid].start_vertex_id
+                    if face_use.orientation == 1
+                    else edges_by_id[eid].end_vertex_id
+                ]
+                for eid in ordered
+                if eid in edges_by_id
+            ]
+            hole_coords_list = []
+            for inner_loop in face.inner_loops:
+                i_ordered = (
+                    inner_loop.edge_ids
+                    if face_use.orientation == 1
+                    else tuple(reversed(inner_loop.edge_ids))
+                )
+                hole_coords_list.append(
+                    [
+                        verts_by_id[
+                            edges_by_id[eid].start_vertex_id
+                            if face_use.orientation == 1
+                            else edges_by_id[eid].end_vertex_id
+                        ]
+                        for eid in i_ordered
+                        if eid in edges_by_id
+                    ]
+                )
+            tris = _triangulate_polygon_3d(
+                coords,
+                area_tol=area_tol,
+                hole_coords_list=hole_coords_list,
+            )
+            if not tris:
+                continue
+            for a, b, c in tris:
+                cross = np.cross(b - a, c - a)
+                norm = float(np.linalg.norm(cross))
+                if 0.5 * norm <= area_tol:
+                    continue
+                n = cross / norm
+                perim = float(
+                    np.linalg.norm(b - a) + np.linalg.norm(c - b) + np.linalg.norm(a - c)
+                )
+                inradius = norm / perim if perim > 0.0 else 0.0
+                centroid = (a + b + c) / 3.0
+                for step in (min(0.25 * inradius, 1e-2), 1e-4, 1e-6):
+                    if step <= 10.0 * pos_tol:
+                        continue
+                    candidate = centroid - step * n
+                    loc = backend.point_in_block(candidate, block, system)
+                    if loc.is_success and loc.value == 1:
+                        probes.append(candidate)
+                        break
+                if len(probes) >= 24:
+                    return probes
+    return probes
+
+
 def check_interior_overlaps(
     system: CandidateBlockSystem,
     context: RunContext,
@@ -1103,6 +1209,8 @@ def check_interior_overlaps(
                 and second_convex
                 and first_planes is not None
                 and second_planes is not None
+                and not system.blocks[first_index].cavity_shell_ids
+                and not system.blocks[second_index].cavity_shell_ids
             ):
                 cos_thresh = math.cos(max(angle_tol, 1e-7))
                 if any(
@@ -1185,19 +1293,89 @@ def check_interior_overlaps(
                         ),
                     ),
                 )
-            return _result(
-                "system.interior_overlaps",
-                CheckStatus.INDETERMINATE,
-                "non-convex AABB overlap ambiguity",
-                (
-                    Diagnostic(
-                        code="UNSUPPORTED_GEOMETRY",
-                        severity=Severity.WARNING,
-                        stage="verification.system_checks",
-                        message="Cannot prove non-overlap for non-convex blocks with overlapping bounds",
-                    ),
-                ),
+
+            allow_p2_nonconvex = (
+                context.config.requested_capabilities.concave_polygons
+                or context.config.requested_capabilities.faces_with_holes
+                or context.config.requested_capabilities.multiple_shells
             )
+            if not allow_p2_nonconvex:
+                return _result(
+                    "system.interior_overlaps",
+                    CheckStatus.INDETERMINATE,
+                    "non-convex AABB overlap ambiguity",
+                    (
+                        Diagnostic(
+                            code="UNSUPPORTED_GEOMETRY",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Cannot prove non-overlap for non-convex blocks with overlapping bounds",
+                        ),
+                    ),
+                )
+
+            self_inter = check_self_intersections(system, context, backend=backend)
+            if self_inter.status != CheckStatus.PASS:
+                return _result(
+                    "system.interior_overlaps",
+                    self_inter.status,
+                    f"prerequisite ({self_inter.check_id})",
+                    self_inter.diagnostics,
+                )
+
+            area_tol = context.config.tolerances.degenerate_area_m2
+            first_probes = _block_interior_probes(
+                system.blocks[first_index], system, area_tol, pos_tol, backend
+            )
+            second_probes = _block_interior_probes(
+                system.blocks[second_index], system, area_tol, pos_tol, backend
+            )
+            if not first_probes or not second_probes:
+                return _result(
+                    "system.interior_overlaps",
+                    CheckStatus.INDETERMINATE,
+                    "non-convex interior probe generation",
+                    (
+                        Diagnostic(
+                            code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                            severity=Severity.WARNING,
+                            stage="verification.system_checks",
+                            message="Could not generate strict interior probes for non-convex blocks",
+                        ),
+                    ),
+                )
+            for probe in first_probes:
+                loc_b = backend.point_in_block(probe, system.blocks[second_index], system)
+                if loc_b.is_success and loc_b.value == 1:
+                    return _result(
+                        "system.interior_overlaps",
+                        CheckStatus.FAIL,
+                        "non-convex interior probe overlap witness",
+                        (
+                            Diagnostic(
+                                code="OVERLAPPING_BLOCKS",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="First block interior probe lies strictly inside second block",
+                            ),
+                        ),
+                    )
+            for probe in second_probes:
+                loc_a = backend.point_in_block(probe, system.blocks[first_index], system)
+                if loc_a.is_success and loc_a.value == 1:
+                    return _result(
+                        "system.interior_overlaps",
+                        CheckStatus.FAIL,
+                        "non-convex interior probe overlap witness",
+                        (
+                            Diagnostic(
+                                code="OVERLAPPING_BLOCKS",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Second block interior probe lies strictly inside first block",
+                            ),
+                        ),
+                    )
 
     return _result(
         "system.interior_overlaps",
@@ -1536,10 +1714,11 @@ def check_volume_balance(
             ),
         )
 
+    allow_multiple = context.config.requested_capabilities.multiple_shells
     shells = {shell.shell_id: shell for shell in system.shells}
     block_volume = 0.0
     for block in system.blocks:
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not allow_multiple:
             return _result(
                 "system.volume_balance",
                 CheckStatus.INDETERMINATE,
@@ -1584,6 +1763,38 @@ def check_volume_balance(
                 measure.diagnostics,
             )
         vol = float(measure.value.value)
+        for cav_id in block.cavity_shell_ids:
+            cav_shell = shells.get(cav_id)
+            if cav_shell is None:
+                return _result(
+                    "system.volume_balance",
+                    CheckStatus.FAIL,
+                    "candidate cavity shell references",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Block references an unknown cavity shell",
+                        ),
+                    ),
+                )
+            cav_measure = backend.measure_shell(cav_shell, system.arrangement)
+            if cav_measure.status == OperationStatus.FAILED:
+                return _result(
+                    "system.volume_balance",
+                    CheckStatus.FAIL,
+                    "candidate cavity shell measurement",
+                    cav_measure.diagnostics,
+                )
+            if not cav_measure.is_success or cav_measure.value is None:
+                return _result(
+                    "system.volume_balance",
+                    CheckStatus.INDETERMINATE,
+                    "candidate cavity shell measurement",
+                    cav_measure.diagnostics,
+                )
+            vol += float(cav_measure.value.value)
         if not np.isfinite(vol) or vol <= 0.0:
             return _result(
                 "system.volume_balance",
@@ -1688,9 +1899,10 @@ def check_interface_consistency(
         for surface in working.surfaces
     }
 
+    allow_multiple = context.config.requested_capabilities.multiple_shells
     uses_by_face: dict[int, list[tuple[int, int]]] = {}
     for block in system.blocks:
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not allow_multiple:
             return _result(
                 "system.interface_consistency",
                 CheckStatus.INDETERMINATE,
@@ -1719,25 +1931,44 @@ def check_interface_consistency(
                     ),
                 ),
             )
-        for face_use in shell.face_uses:
-            fid = int(face_use.face_id)
-            if fid not in faces_by_id:
+        active_shells = [shell]
+        for cav_id in block.cavity_shell_ids:
+            cav_shell = shells_by_id.get(int(cav_id))
+            if cav_shell is None:
                 return _result(
                     "system.interface_consistency",
                     CheckStatus.FAIL,
-                    "shell face reference",
+                    "block cavity shell reference",
                     (
                         Diagnostic(
                             code="INTERFACE_INCONSISTENCY",
                             severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message="Shell references an unknown FaceId",
+                            message="Block references an unknown cavity shell",
                         ),
                     ),
                 )
-            uses_by_face.setdefault(fid, []).append(
-                (int(block.block_id), face_use.orientation)
-            )
+            active_shells.append(cav_shell)
+        for active_shell in active_shells:
+            for face_use in active_shell.face_uses:
+                fid = int(face_use.face_id)
+                if fid not in faces_by_id:
+                    return _result(
+                        "system.interface_consistency",
+                        CheckStatus.FAIL,
+                        "shell face reference",
+                        (
+                            Diagnostic(
+                                code="INTERFACE_INCONSISTENCY",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Shell references an unknown FaceId",
+                            ),
+                        ),
+                    )
+                uses_by_face.setdefault(fid, []).append(
+                    (int(block.block_id), face_use.orientation)
+                )
 
     seen_interface_faces: set[int] = set()
     for interface in interfaces:

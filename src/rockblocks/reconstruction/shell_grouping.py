@@ -548,6 +548,18 @@ class ShellGrouper:
                         ),
                     )
                 if location.value == 0:
+                    if context is not None and context.config.requested_capabilities.multiple_shells:
+                        return OperationResult.stop(
+                            OperationStatus.UNCERTAIN,
+                            diagnostics=(
+                                Diagnostic(
+                                    code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                                    severity=Severity.WARNING,
+                                    stage="reconstruction.shell_grouping",
+                                    message="Nested shell containment probe lies on boundary",
+                                ),
+                            ),
+                        )
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
                         diagnostics=(
@@ -563,7 +575,11 @@ class ShellGrouper:
                     contained_ids.append(inner.shell_id)
             contained[outer.shell_id] = tuple(sorted(contained_ids))
 
-        if any(
+        allow_multiple = (
+            context is not None
+            and context.config.requested_capabilities.multiple_shells
+        )
+        if not allow_multiple and any(
             len(inner_ids) > 0
             for inner_ids in contained.values()
         ):

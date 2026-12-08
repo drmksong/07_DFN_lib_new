@@ -64,8 +64,14 @@ class RegionClassifier:
                 ),
             )
 
+        allow_multiple = (
+            context is not None
+            and context.config.requested_capabilities.multiple_shells
+        )
+        shell_by_id = {shell.shell_id: shell for shell in grouping.shells}
         blocks: list[BlockCandidate] = []
         seen_face_sets: set[tuple[int, ...]] = set()
+        included_shell_ids: set = set()
         normalized_shells: list[Shell] = []
         for shell in grouping.shells:
             volume = grouping.signed_volume_m3_by_shell.get(shell.shell_id)
@@ -84,7 +90,10 @@ class RegionClassifier:
                         ),
                     ),
                 )
-            if grouping.contained_shell_ids_by_shell.get(shell.shell_id):
+            contained_ids = grouping.contained_shell_ids_by_shell.get(
+                shell.shell_id, ()
+            )
+            if contained_ids and not allow_multiple:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -98,7 +107,35 @@ class RegionClassifier:
                 )
             if volume <= 0.0:
                 continue
-            normalized_shells.append(shell)
+
+            direct_cavities = ()
+            if allow_multiple and contained_ids:
+                nested_positive_contained = {
+                    grandchild_id
+                    for mid_id in contained_ids
+                    if (grouping.signed_volume_m3_by_shell.get(mid_id) or 0.0) > 0.0
+                    for grandchild_id in grouping.contained_shell_ids_by_shell.get(mid_id, ())
+                }
+                direct_cavities = tuple(
+                    sorted(
+                        (
+                            cav_id
+                            for cav_id in contained_ids
+                            if (grouping.signed_volume_m3_by_shell.get(cav_id) or 0.0) < 0.0
+                            and cav_id not in nested_positive_contained
+                        ),
+                        key=int,
+                    )
+                )
+
+            if shell.shell_id not in included_shell_ids:
+                normalized_shells.append(shell)
+                included_shell_ids.add(shell.shell_id)
+            for cav_id in direct_cavities:
+                if cav_id not in included_shell_ids and cav_id in shell_by_id:
+                    normalized_shells.append(shell_by_id[cav_id])
+                    included_shell_ids.add(cav_id)
+
             face_ids = tuple(
                 sorted(
                     int(face_use.face_id)
@@ -122,7 +159,7 @@ class RegionClassifier:
                 BlockCandidate(
                     block_id=BlockId(len(blocks)),
                     outer_shell_id=shell.shell_id,
-                    cavity_shell_ids=(),
+                    cavity_shell_ids=direct_cavities,
                 )
             )
 

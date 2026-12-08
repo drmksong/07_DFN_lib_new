@@ -253,7 +253,11 @@ class FaceTracer:
                     ),
                 )
 
-            if surface.region.hole_loops_uv:
+            allow_holes = (
+                context is not None
+                and context.config.requested_capabilities.faces_with_holes
+            )
+            if surface.region.hole_loops_uv and not allow_holes:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -552,8 +556,9 @@ class FaceTracer:
                     )
 
             positive_items = list(positive_by_geometry.items())
-            for first_idx, (first_key, (_, first_pts, _)) in enumerate(positive_items):
-                for second_key, (_, second_pts, _) in positive_items:
+            hole_positive_keys: list[tuple] = []
+            for first_idx, (first_key, (_, first_pts, first_area)) in enumerate(positive_items):
+                for second_key, (_, second_pts, second_area) in positive_items:
                     if first_key == second_key:
                         continue
                     sample = _interior_sample_2d(second_pts, area_tol)
@@ -561,6 +566,26 @@ class FaceTracer:
                         _point_in_polygon_2d(pt, first_pts, pos_tol) == 1
                         for pt in second_pts
                     ):
+                        if allow_holes:
+                            hole_candidate_key = (
+                                second_key if second_area < first_area else first_key
+                            )
+                            hole_pts = (
+                                second_pts if second_area < first_area else first_pts
+                            )
+                            hole_sample = _interior_sample_2d(hole_pts, area_tol)
+                            global_sample = (
+                                origin
+                                + hole_sample[0] * basis[:, 0]
+                                + hole_sample[1] * basis[:, 1]
+                            )
+                            loc = self.backend.point_in_surface(
+                                global_sample,
+                                surface.region,
+                            )
+                            if loc.is_success and loc.value == -1:
+                                hole_positive_keys.append(hole_candidate_key)
+                                continue
                         return OperationResult.stop(
                             OperationStatus.UNSUPPORTED,
                             diagnostics=(
@@ -570,14 +595,42 @@ class FaceTracer:
                             ),
                         )
 
+            for hole_key in hole_positive_keys:
+                positive_by_geometry.pop(hole_key, None)
+
             unmatched_negative = tuple(
                 geometry_key
                 for geometry_key in negative_by_geometry
                 if geometry_key not in positive_by_geometry
             )
 
-            if unmatched_negative:
-                if len(unmatched_negative) > 1:
+            inner_loops_by_positive: dict[tuple, list[EdgeLoop]] = {}
+            hole_area_total = 0.0
+            exterior_negative: list[tuple] = []
+            if allow_holes and unmatched_negative:
+                for neg_key in unmatched_negative:
+                    neg_edges, neg_pts, neg_area = negative_by_geometry[neg_key]
+                    sample = _interior_sample_2d(neg_pts, area_tol)
+                    enclosing = [
+                        (pos_area, pos_key)
+                        for pos_key, (_, pos_pts, pos_area) in positive_by_geometry.items()
+                        if abs(neg_area) < pos_area
+                        and _point_in_polygon_2d(sample, pos_pts, pos_tol) == 1
+                    ]
+                    if enclosing:
+                        enclosing.sort(key=lambda item: item[0])
+                        target_key = enclosing[0][1]
+                        inner_loops_by_positive.setdefault(target_key, []).append(
+                            EdgeLoop(edge_ids=tuple(neg_edges))
+                        )
+                        hole_area_total += abs(neg_area)
+                    else:
+                        exterior_negative.append(neg_key)
+            else:
+                exterior_negative = list(unmatched_negative)
+
+            if exterior_negative:
+                if len(exterior_negative) > 1:
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
                         diagnostics=(
@@ -604,7 +657,7 @@ class FaceTracer:
                 )
                 negative_edges = Counter(
                     edge_id
-                    for geometry_key in unmatched_negative
+                    for geometry_key in exterior_negative
                     for edge_id in negative_by_geometry[geometry_key][0]
                 )
 
@@ -658,12 +711,12 @@ class FaceTracer:
                 total_positive_area = sum(
                     area for _, _, area in positive_by_geometry.values()
                 )
-                exterior_area = abs(negative_by_geometry[unmatched_negative[0]][2])
+                exterior_area = abs(negative_by_geometry[exterior_negative[0]][2])
                 area_check_tol = max(
                     area_tol,
                     1e-9 * max(total_positive_area, exterior_area),
                 )
-                if abs(total_positive_area - exterior_area) > area_check_tol:
+                if abs((total_positive_area - hole_area_total) - (exterior_area - hole_area_total)) > area_check_tol and abs(total_positive_area - exterior_area) > area_check_tol:
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
                         diagnostics=(
@@ -673,7 +726,7 @@ class FaceTracer:
                         ),
                     )
 
-                for geometry_key in unmatched_negative:
+                for geometry_key in exterior_negative:
                     _edge_ids, local_points, _ = negative_by_geometry[
                         geometry_key
                     ]
@@ -720,20 +773,34 @@ class FaceTracer:
                                 ),
                             )
 
-            for edge_ids, _, _ in sorted(
-                positive_by_geometry.values(),
+            for geom_key, (edge_ids, pos_pts, pos_area) in sorted(
+                positive_by_geometry.items(),
                 key=lambda item: _edge_key(
-                    item[0][0],
+                    item[1][0][0],
                     edge_by_id,
                     vertex_by_id,
                 ),
             ):
+                assigned_inners = tuple(inner_loops_by_positive.get(geom_key, ()))
+                # If the source region has an interior hole strictly inside this
+                # traced loop that was not traced as an inner loop, this loop
+                # bridges over an uncut rock bridge and must not split blocks.
+                if allow_holes and surface.region.hole_loops_uv and not assigned_inners:
+                    uncut_hole = False
+                    for hole_uv in surface.region.hole_loops_uv:
+                        hole_pts = [np.asarray(pt, dtype=np.float64) for pt in hole_uv]
+                        hole_sample = _interior_sample_2d(hole_pts, area_tol)
+                        if _point_in_polygon_2d(hole_sample, pos_pts, pos_tol) == 1:
+                            uncut_hole = True
+                            break
+                    if uncut_hole:
+                        continue
                 faces.append(
                     FacePatch(
                         face_id=FaceId(len(faces)),
                         support_surface_ids=(surface_id,),
                         outer_loop=EdgeLoop(edge_ids=tuple(edge_ids)),
-                        inner_loops=(),
+                        inner_loops=assigned_inners,
                         source=surface.source,
                     )
                 )

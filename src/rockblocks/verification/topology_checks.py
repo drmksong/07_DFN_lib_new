@@ -158,7 +158,7 @@ def check_shell_closure(
                         ),
                     ),
                 )
-            if face.inner_loops:
+            if face.inner_loops and not context.config.requested_capabilities.faces_with_holes:
                 return CheckResult(
                     check_id="topology.shell_closure",
                     status=CheckStatus.INDETERMINATE,

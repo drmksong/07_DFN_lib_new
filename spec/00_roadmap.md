@@ -47,7 +47,7 @@
 
 ## P1 — 공면·다중 교차·강건성
 
-상태: **P1 스펙 결정 확정 (2026-12-08)** — 상세 결정은 [P1 스펙 의사결정 기록](./2026-12-08/P1_Spec_Decisions.md), 구현 계획은 [P1 구현 계획](./2026-12-08/P1_ImplementationPlan.md)을 따른다.
+상태: **P1 Gate E1 구현·시스템 합격 검증 완료 (2026-12-08: `181 passed`, `compileall` PASS)** — 상세 결정은 [P1 스펙 의사결정 기록](./2026-12-08/P1_Spec_Decisions.md), 구현 계획은 [P1 구현 계획](./2026-12-08/P1_ImplementationPlan.md)을 따른다.
 
 **확정 결정 요약**
 
@@ -80,25 +80,21 @@
 
 ## P2 — 오목 구성·내부 구멍·복수 셸
 
-**우선 결정**
+상태: **P2 스펙 결정 확정 (2026-12-08)** — 상세 결정은 [P2 스펙 의사결정 기록](./2026-12-08/P2_Spec_Decisions.md), 구현 계획은 [P2 구현 계획](./2026-12-08/P2_ImplementationPlan.md)을 따른다.
 
-- 오목 다각형 삼각분할
-  - ear clipping 이외의 알고리즘 허용 여부
-  - 실패 시 `FAILED`와 `UNCERTAIN` 기준
-- 내부 구멍 표현
-  - 외곽 루프와 구멍 루프의 포함 관계
-  - 구멍이 외부 셸과 만나는 퇴화 배치
-- 복수 셸 구조
-  - 외곽 셸과 공동 셸의 포함 트리
-  - 내부 블록과 공동 내부 영역의 구분
-  - 점·선 접촉으로 나타나는 모호한 포함 관계
-- 비다양체 접촉
-  - 정상 접촉과 비다양체 결함의 판별 기준
-- 체적 연결성
-  - 면 그래프 연결성과 실제 체적 연결성을 어떻게 분리할지
-- 셸 방향과 공동 법선
-  - 공동 셸의 바깥 방향 규칙
-  - cavity shell과 내부 블록 귀속 규칙
+**확정 결정 요약**
+
+- 오목 다각형 입력·삼각분할 (`concave_polygons=True`)
+  - Exact Predicate 보강 ear clipping 유지, 자기교차·퇴화는 `FAILED` / 수치 잔차 모호성만 `UNCERTAIN`
+  - 초기 암반 외피(`SourceSolid`)는 볼록 유지, 절리 다각형(`SourceJoint`) 및 재구성 면·블록의 오목 구성 허용
+- 내부 구멍 표현 및 면 추적 (`faces_with_holes=True`)
+  - 외곽 CCW / 구멍 CW 정규화, 엄격 포함·구멍 간 비중첩(변 공유 `FAILED`, 점 접촉 `nonmanifold_contacts` 연계), 구멍-외곽 bridge + ear clipping 삼각분할
+- 복수 셸 구조 & 공동 귀속 (`multiple_shells=True`, `SV-M01~M02`)
+  - 법선 방향 그대로 부호 체적(`+` 외곽 셸 / `-` 공동 `cavity_shell_ids`) 유지·합산, 엄격 내부 대표점으로 포함 판정(`UNCERTAIN` 가드)
+- 비다양체 접촉 (`nonmanifold_contacts=True`) & 체적 연결성 분리
+  - 블록 간 점·선 접촉만 허용(블록 내부 자기접촉 차단), `check_block_connectedness`의 면 공유/체적 내부 연결성 기준 분리
+- 독립 검증기 일반화 (`system_checks.py`)
+  - 비볼록/공동 셸 `check_interior_overlaps`(면 관통 + 엄격 내부 표본점 상호 외부 확인), 구멍 제외 2D 차집합 커버리지
 
 근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:136), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:2478)
 

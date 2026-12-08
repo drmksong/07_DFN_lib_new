@@ -226,10 +226,14 @@ class InterfaceBuilder:
                 ),
             )
 
+        allow_multiple = (
+            context is not None
+            and context.config.requested_capabilities.multiple_shells
+        )
         shell_by_id = {int(shell.shell_id): shell for shell in system.shells}
         block_faces: dict[int, list[tuple[BlockId, int]]] = {}
         for block in system.blocks:
-            if block.cavity_shell_ids:
+            if block.cavity_shell_ids and not allow_multiple:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -259,6 +263,24 @@ class InterfaceBuilder:
                 block_faces.setdefault(int(face_use.face_id), []).append(
                     (block_id, face_use.orientation)
                 )
+            for cavity_shell_id in block.cavity_shell_ids:
+                cav_shell = shell_by_id.get(int(cavity_shell_id))
+                if cav_shell is None:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="topology.interfaces",
+                                message="Block references an unknown cavity shell",
+                            ),
+                        ),
+                    )
+                for face_use in cav_shell.face_uses:
+                    block_faces.setdefault(int(face_use.face_id), []).append(
+                        (block_id, face_use.orientation)
+                    )
 
         faces = {int(face.face_id): face for face in system.arrangement.faces}
         working_surface_by_id = {

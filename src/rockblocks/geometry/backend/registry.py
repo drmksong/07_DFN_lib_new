@@ -16,9 +16,13 @@ def create_geometry_backend(
         return OperationResult.ok(
             PythonGeometryBackend(
                 config.tolerances,
+                concave_polygons=config.requested_capabilities.concave_polygons,
                 coplanar_overlaps=config.requested_capabilities.coplanar_overlaps,
                 multi_surface_vertices=config.requested_capabilities.multi_surface_vertices,
                 multi_surface_edges=config.requested_capabilities.multi_surface_edges,
+                faces_with_holes=config.requested_capabilities.faces_with_holes,
+                multiple_shells=config.requested_capabilities.multiple_shells,
+                nonmanifold_contacts=config.requested_capabilities.nonmanifold_contacts,
             )
         )
     if name == "native":

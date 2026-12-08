@@ -8,6 +8,10 @@ from rockblocks.domain.enums import CheckStatus, Severity
 from rockblocks.domain.geometry import EllipseRegion
 from rockblocks.domain.source import SourceModel
 from rockblocks.domain.verification import CheckResult
+from rockblocks.geometry._exact_predicates import (
+    point_in_polygon_exact,
+    segment_intersect_exact,
+)
 from rockblocks.geometry._triangulation import _triangulate_polygon_3d
 
 _UNIT_SCALES: dict[str, float] = {
@@ -127,6 +131,11 @@ def check_source_model(
         if context is not None
         else False
     )
+    allow_nonmanifold = (
+        context.config.requested_capabilities.nonmanifold_contacts
+        if context is not None
+        else False
+    )
     allow_origin_shift = (
         context.config.normalization_policy.allow_origin_shift
         if context is not None
@@ -212,17 +221,21 @@ def check_source_model(
                     ),
                 ),
             )
-        if region.hole_loops_uv and not allow_holes:
+        if region.hole_loops_uv and (not allow_holes or index < boundary_count):
             return CheckResult(
                 check_id="input.source_model",
                 status=CheckStatus.INDETERMINATE,
-                method="P0 no-holes input profile",
+                method="no-holes input profile",
                 diagnostics=(
                     Diagnostic(
                         code="UNSUPPORTED_GEOMETRY",
                         severity=Severity.WARNING,
                         stage="verification.input_checks",
-                        message="Faces with holes are outside P0",
+                        message=(
+                            "Solid boundary faces with holes are outside P2"
+                            if index < boundary_count
+                            else "Faces with holes are outside P0"
+                        ),
                     ),
                 ),
             )
@@ -407,7 +420,7 @@ def check_source_model(
                         ),
                     )
 
-        if not allow_concave:
+        if not allow_concave or index < boundary_count:
             for v_idx in range(vertex_count):
                 prev_pt = ccw_loop[(v_idx - 1) % vertex_count]
                 curr_pt = ccw_loop[v_idx]
@@ -420,16 +433,218 @@ def check_source_model(
                     return CheckResult(
                         check_id="input.source_model",
                         status=CheckStatus.INDETERMINATE,
-                        method="P0 polygon convexity validation",
+                        method="polygon convexity validation",
                         diagnostics=(
                             Diagnostic(
                                 code="UNSUPPORTED_GEOMETRY",
                                 severity=Severity.WARNING,
                                 stage="verification.input_checks",
-                                message="Concave polygons are outside P0",
+                                message=(
+                                    "Concave solid boundary faces are outside P2"
+                                    if index < boundary_count
+                                    else "Concave polygons are outside P0"
+                                ),
                             ),
                         ),
                     )
+
+        if region.hole_loops_uv:
+            outer_tuples = tuple(tuple(float(v) for v in pt) for pt in ccw_loop)
+            normalized_holes: list[np.ndarray] = []
+            for hole_raw in region.hole_loops_uv:
+                hole_uv = np.asarray(hole_raw, dtype=np.float64)
+                if not np.all(np.isfinite(hole_uv)):
+                    return CheckResult(
+                        check_id="input.source_model",
+                        status=CheckStatus.FAIL,
+                        method="hole finite coordinate validation",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INPUT_NONFINITE_COORDINATE",
+                                severity=Severity.ERROR,
+                                stage="verification.input_checks",
+                                message="Hole loop contains non-finite coordinates",
+                            ),
+                        ),
+                    )
+                hole_m = hole_uv * unit_scale
+                if hole_m.ndim != 2 or hole_m.shape[0] < 3 or hole_m.shape[1] != 2:
+                    return CheckResult(
+                        check_id="input.source_model",
+                        status=CheckStatus.FAIL,
+                        method="hole vertex count validation",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INPUT_DEGENERATE_FACE",
+                                severity=Severity.ERROR,
+                                stage="verification.input_checks",
+                                message="Hole loop must have at least three 2D vertices",
+                            ),
+                        ),
+                    )
+                h_edges = np.linalg.norm(hole_m - np.roll(hole_m, -1, axis=0), axis=1)
+                if np.any(h_edges <= pos_tol) or _distinct_point_count_2d(hole_m, pos_tol) < 3:
+                    return CheckResult(
+                        check_id="input.source_model",
+                        status=CheckStatus.FAIL,
+                        method="hole edge validation",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INPUT_DEGENERATE_FACE",
+                                severity=Severity.ERROR,
+                                stage="verification.input_checks",
+                                message="Hole loop has degenerate edges or vertices",
+                            ),
+                        ),
+                    )
+                h_area = _signed_area_2d(hole_m)
+                if abs(h_area) <= area_tol:
+                    return CheckResult(
+                        check_id="input.source_model",
+                        status=CheckStatus.FAIL,
+                        method="hole area validation",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INPUT_DEGENERATE_FACE",
+                                severity=Severity.ERROR,
+                                stage="verification.input_checks",
+                                message="Hole loop has zero or degenerate area",
+                            ),
+                        ),
+                    )
+                cw_hole = hole_m[::-1].copy() if h_area > 0.0 else hole_m
+                h_count = cw_hole.shape[0]
+                for first in range(h_count):
+                    a0, a1 = cw_hole[first], cw_hole[(first + 1) % h_count]
+                    for second in range(first + 2, h_count):
+                        if first == 0 and second == h_count - 1:
+                            continue
+                        b0, b1 = cw_hole[second], cw_hole[(second + 1) % h_count]
+                        if _segments_intersect_2d(a0, a1, b0, b1, pos_tol):
+                            return CheckResult(
+                                check_id="input.source_model",
+                                status=CheckStatus.FAIL,
+                                method="hole self-intersection validation",
+                                diagnostics=(
+                                    Diagnostic(
+                                        code="INPUT_SELF_INTERSECTION",
+                                        severity=Severity.ERROR,
+                                        stage="verification.input_checks",
+                                        message="Hole loop is self-intersecting",
+                                    ),
+                                ),
+                            )
+                # Strict containment inside outer loop (edge-sharing -> FAILED, pinch -> nonmanifold).
+                for pt in cw_hole:
+                    loc = point_in_polygon_exact((float(pt[0]), float(pt[1])), outer_tuples)
+                    if loc < 0:
+                        return CheckResult(
+                            check_id="input.source_model",
+                            status=CheckStatus.FAIL,
+                            method="hole containment validation",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="INPUT_SELF_INTERSECTION",
+                                    severity=Severity.ERROR,
+                                    stage="verification.input_checks",
+                                    message="Hole loop extends outside outer polygon loop",
+                                ),
+                            ),
+                        )
+                    if loc == 0 and not allow_nonmanifold:
+                        return CheckResult(
+                            check_id="input.source_model",
+                            status=CheckStatus.FAIL,
+                            method="hole boundary contact validation",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="INPUT_SELF_INTERSECTION",
+                                    severity=Severity.ERROR,
+                                    stage="verification.input_checks",
+                                    message="Hole loop touches outer loop boundary",
+                                ),
+                            ),
+                        )
+                for h_idx in range(h_count):
+                    ha, hb = cw_hole[h_idx], cw_hole[(h_idx + 1) % h_count]
+                    for o_idx in range(vertex_count):
+                        oa, ob = ccw_loop[o_idx], ccw_loop[(o_idx + 1) % vertex_count]
+                        if segment_intersect_exact(tuple(ha), tuple(hb), tuple(oa), tuple(ob)):
+                            # Shared edge or crossing -> always FAIL (Q2-B).
+                            mid = 0.5 * (ha + hb)
+                            if point_in_polygon_exact((float(mid[0]), float(mid[1])), outer_tuples) <= 0:
+                                return CheckResult(
+                                    check_id="input.source_model",
+                                    status=CheckStatus.FAIL,
+                                    method="hole-outer boundary intersection validation",
+                                    diagnostics=(
+                                        Diagnostic(
+                                            code="INPUT_SELF_INTERSECTION",
+                                            severity=Severity.ERROR,
+                                            stage="verification.input_checks",
+                                            message="Hole edge intersects or shares outer boundary",
+                                        ),
+                                    ),
+                                )
+                            if not allow_nonmanifold:
+                                return CheckResult(
+                                    check_id="input.source_model",
+                                    status=CheckStatus.FAIL,
+                                    method="hole-outer contact validation",
+                                    diagnostics=(
+                                        Diagnostic(
+                                            code="INPUT_SELF_INTERSECTION",
+                                            severity=Severity.ERROR,
+                                            stage="verification.input_checks",
+                                            message="Hole touches outer boundary",
+                                        ),
+                                    ),
+                                )
+                for prev_hole in normalized_holes:
+                    prev_tuples = tuple(tuple(float(v) for v in pt) for pt in prev_hole)
+                    if any(
+                        point_in_polygon_exact((float(pt[0]), float(pt[1])), prev_tuples) > 0
+                        for pt in cw_hole
+                    ) or any(
+                        point_in_polygon_exact(
+                            (float(pt[0]), float(pt[1])),
+                            tuple(tuple(float(v) for v in p) for p in cw_hole),
+                        ) > 0
+                        for pt in prev_hole
+                    ):
+                        return CheckResult(
+                            check_id="input.source_model",
+                            status=CheckStatus.FAIL,
+                            method="hole disjointness validation",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="INPUT_SELF_INTERSECTION",
+                                    severity=Severity.ERROR,
+                                    stage="verification.input_checks",
+                                    message="Hole loops must not overlap or nest",
+                                ),
+                            ),
+                        )
+                    p_count = prev_hole.shape[0]
+                    for h_idx in range(h_count):
+                        ha, hb = cw_hole[h_idx], cw_hole[(h_idx + 1) % h_count]
+                        for p_idx in range(p_count):
+                            pa, pb = prev_hole[p_idx], prev_hole[(p_idx + 1) % p_count]
+                            if segment_intersect_exact(tuple(ha), tuple(hb), tuple(pa), tuple(pb)):
+                                return CheckResult(
+                                    check_id="input.source_model",
+                                    status=CheckStatus.FAIL,
+                                    method="hole-hole intersection validation",
+                                    diagnostics=(
+                                        Diagnostic(
+                                            code="INPUT_SELF_INTERSECTION",
+                                            severity=Severity.ERROR,
+                                            stage="verification.input_checks",
+                                            message="Hole loops must not intersect",
+                                        ),
+                                    ),
+                                )
+                normalized_holes.append(cw_hole)
 
         if index < boundary_count:
             pts_3d = [

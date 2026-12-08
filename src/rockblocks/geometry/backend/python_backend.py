@@ -42,7 +42,10 @@ from rockblocks.geometry._exact_predicates import (
     point_in_polygon_exact,
     segment_intersect_exact,
 )
-from rockblocks.geometry._triangulation import _triangulate_polygon_3d
+from rockblocks.geometry._triangulation import (
+    _triangulate_polygon_3d,
+    triangulate_polygon_with_holes_2d,
+)
 from rockblocks.geometry.arrays import readonly_float_array
 from rockblocks.normalization.coplanar import convex_polygon_intersection
 
@@ -258,23 +261,183 @@ def _polygon_global_vertices(region: PolygonRegion) -> np.ndarray:
     return points @ region.frame.basis_xyz[:, :2].T + region.frame.origin_xyz
 
 
+def _clip_line_to_convex_polygon_2d(
+    point2: np.ndarray,
+    direction2: np.ndarray,
+    polygon: np.ndarray,
+    epsilon: float,
+) -> tuple[float, float] | None:
+    """Return closed parameter interval [t_min, t_max] for line inside convex 2D polygon."""
+    t_min = -float("inf")
+    t_max = float("inf")
+    count = polygon.shape[0]
+    for index in range(count):
+        start = polygon[index]
+        end = polygon[(index + 1) % count]
+        edge = end - start
+        edge_len = float(np.linalg.norm(edge))
+        if edge_len == 0.0:
+            return None
+        edge_unit = edge / edge_len
+        d_signed = _cross_2d(edge_unit, point2 - start)
+        sin_phi = _cross_2d(edge_unit, direction2)
+        if abs(sin_phi) <= 1e-12:
+            if d_signed < -epsilon:
+                return None
+            continue
+        parameter = -d_signed / sin_phi
+        if sin_phi > 0.0:
+            t_min = max(t_min, parameter)
+        else:
+            t_max = min(t_max, parameter)
+        if t_min - t_max > epsilon:
+            return None
+    if t_min == -float("inf") or t_max == float("inf"):
+        return None
+    return (t_min, t_max)
+
+
+def _merge_1d_intervals(
+    intervals: list[tuple[float, float]],
+    epsilon: float,
+) -> list[tuple[float, float]]:
+    if not intervals:
+        return []
+    ordered = sorted(intervals, key=lambda item: (item[0], item[1]))
+    merged: list[tuple[float, float]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_start, prev_end = merged[-1]
+        if start <= prev_end + epsilon:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _intersect_1d_interval_lists(
+    first: list[tuple[float, float]],
+    second: list[tuple[float, float]],
+    epsilon: float,
+) -> list[tuple[float, float]]:
+    result: list[tuple[float, float]] = []
+    for a0, a1 in first:
+        for b0, b1 in second:
+            lo = max(a0, b0)
+            hi = min(a1, b1)
+            if hi - lo >= -epsilon:
+                if hi < lo:
+                    mid = 0.5 * (lo + hi)
+                    result.append((mid, mid))
+                else:
+                    result.append((lo, hi))
+    return _merge_1d_intervals(result, epsilon)
+
+
+def _clip_line_to_polygon_with_holes_2d(
+    point2: np.ndarray,
+    direction2: np.ndarray,
+    region: PolygonRegion,
+    epsilon: float,
+) -> list[tuple[float, float]] | None:
+    outer = readonly_float_array(region.outer_loop_uv, expected_shape=(None, 2))
+    holes = [
+        readonly_float_array(hole, expected_shape=(None, 2))
+        for hole in region.hole_loops_uv
+    ]
+    tris = triangulate_polygon_with_holes_2d(outer, holes)
+    if tris is None:
+        return None
+    intervals: list[tuple[float, float]] = []
+    for a, b, c in tris:
+        tri_poly = np.vstack((a, b, c))
+        clipped = _clip_line_to_convex_polygon_2d(
+            point2,
+            direction2,
+            tri_poly,
+            epsilon,
+        )
+        if clipped is not None:
+            intervals.append(clipped)
+    return _merge_1d_intervals(intervals, epsilon)
+
+
+def _extract_loop_coordinates(
+    edge_ids: tuple,
+    orientation: int,
+    edges: dict,
+    vertices: dict,
+    stage: str,
+) -> OperationResult[list[np.ndarray]]:
+    ordered = edge_ids if orientation == 1 else tuple(reversed(edge_ids))
+    coords: list[np.ndarray] = []
+    for edge_id in ordered:
+        edge = edges.get(edge_id)
+        if edge is None:
+            return OperationResult.stop(
+                OperationStatus.FAILED,
+                diagnostics=(
+                    _diagnostic(
+                        "INVALID_EDGE_INCIDENCE",
+                        stage,
+                        "Shell references an unknown edge",
+                        Severity.ERROR,
+                    ),
+                ),
+            )
+        vertex_id = edge.start_vertex_id if orientation == 1 else edge.end_vertex_id
+        if vertex_id not in vertices:
+            return OperationResult.stop(
+                OperationStatus.FAILED,
+                diagnostics=(
+                    _diagnostic(
+                        "INVALID_EDGE_INCIDENCE",
+                        stage,
+                        "Shell references an unknown vertex",
+                        Severity.ERROR,
+                    ),
+                ),
+            )
+        coords.append(vertices[vertex_id])
+    if len(coords) < 3:
+        return OperationResult.stop(
+            OperationStatus.FAILED,
+            diagnostics=(
+                _diagnostic(
+                    "INVALID_EDGE_INCIDENCE",
+                    stage,
+                    "Face loop has fewer than three vertices",
+                    Severity.ERROR,
+                ),
+            ),
+        )
+    return OperationResult.ok(coords)
+
+
 class PythonGeometryBackend:
     def __init__(
         self,
         tolerances: ToleranceConfig,
         *,
+        concave_polygons: bool = False,
         coplanar_overlaps: bool = False,
         multi_surface_vertices: bool = False,
         multi_surface_edges: bool = False,
+        faces_with_holes: bool = False,
+        multiple_shells: bool = False,
+        nonmanifold_contacts: bool = False,
     ) -> None:
         self._tolerances = tolerances
         self._name = "python"
         self._version = "0.1.0"
         self._capabilities = replace(
             P0_CAPABILITIES,
+            concave_polygons=bool(concave_polygons),
             coplanar_overlaps=bool(coplanar_overlaps),
             multi_surface_vertices=bool(multi_surface_vertices),
             multi_surface_edges=bool(multi_surface_edges),
+            faces_with_holes=bool(faces_with_holes),
+            multiple_shells=bool(multiple_shells),
+            nonmanifold_contacts=bool(nonmanifold_contacts),
         )
 
     @property
@@ -373,7 +536,9 @@ class PythonGeometryBackend:
                     ),
                 ),
             )
-        if first.region.hole_loops_uv or second.region.hole_loops_uv:
+        if (
+            first.region.hole_loops_uv or second.region.hole_loops_uv
+        ) and not self._capabilities.faces_with_holes:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -645,6 +810,100 @@ class PythonGeometryBackend:
                         "Intersection line point residual exceeds P0 tolerance",
                     ),
                 ),
+            )
+
+        if (
+            self._capabilities.concave_polygons
+            or self._capabilities.faces_with_holes
+            or first.region.hole_loops_uv
+            or second.region.hole_loops_uv
+        ):
+            per_region_intervals: list[list[tuple[float, float]]] = []
+            for region in (first.region, second.region):
+                frame = region.frame
+                frame_origin = readonly_float_array(
+                    frame.origin_xyz,
+                    expected_shape=(3,),
+                )
+                basis_xyz = readonly_float_array(
+                    frame.basis_xyz,
+                    expected_shape=(3, 3),
+                )
+                point2 = ((point_xy - frame_origin) @ basis_xyz)[:2]
+                direction2 = (direction @ basis_xyz)[:2]
+                clipped_list = _clip_line_to_polygon_with_holes_2d(
+                    point2,
+                    direction2,
+                    region,
+                    epsilon,
+                )
+                if clipped_list is None:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            _diagnostic(
+                                "INPUT_DEGENERATE_FACE",
+                                "geometry.backend.python.intersect_surface_pair",
+                                "Polygon triangulation failed during surface intersection",
+                                Severity.ERROR,
+                            ),
+                        ),
+                    )
+                per_region_intervals.append(clipped_list)
+
+            common_intervals = _intersect_1d_interval_lists(
+                per_region_intervals[0],
+                per_region_intervals[1],
+                epsilon,
+            )
+            traces_out: list[IntersectionTrace] = []
+            contacts_out: list[PointContact] = []
+            for t_start, t_end in common_intervals:
+                span = t_end - t_start
+                if span > 10.0 * epsilon:
+                    traces_out.append(
+                        IntersectionTrace(
+                            trace_id=TraceId(-1),
+                            start_xyz=readonly_float_array(
+                                point_xy + t_start * direction,
+                                expected_shape=(3,),
+                            ),
+                            end_xyz=readonly_float_array(
+                                point_xy + t_end * direction,
+                                expected_shape=(3,),
+                            ),
+                            surface_ids=(first.surface_id, second.surface_id),
+                        )
+                    )
+                elif abs(span) <= epsilon:
+                    midpoint = readonly_float_array(
+                        point_xy + 0.5 * (t_start + t_end) * direction,
+                        expected_shape=(3,),
+                    )
+                    contacts_out.append(
+                        PointContact(
+                            xyz=midpoint,
+                            surface_ids=(first.surface_id, second.surface_id),
+                        )
+                    )
+                else:
+                    return OperationResult.stop(
+                        OperationStatus.UNCERTAIN,
+                        diagnostics=(
+                            _diagnostic(
+                                "UNCERTAIN_GEOMETRIC_PREDICATE",
+                                "geometry.backend.python.intersect_surface_pair",
+                                "Intersection segment length lies in the uncertainty band",
+                            ),
+                        ),
+                    )
+            return OperationResult.ok(
+                SurfaceIntersectionSet(
+                    traces=tuple(traces_out),
+                    point_contacts=tuple(contacts_out),
+                    coplanar_overlaps=(),
+                    model_revision=model_revision,
+                )
             )
 
         parameter_min = -float("inf")
@@ -1201,7 +1460,7 @@ class PythonGeometryBackend:
                     ),
                 ),
             )
-        if surface.hole_loops_uv:
+        if surface.hole_loops_uv and not self._capabilities.faces_with_holes:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -1244,15 +1503,20 @@ class PythonGeometryBackend:
             surface.outer_loop_uv,
             expected_shape=(None, 2),
         )
+        holes = [
+            readonly_float_array(hole, expected_shape=(None, 2))
+            for hole in surface.hole_loops_uv
+        ]
         point2 = local[:2]
         minimum_distance = float("inf")
-        for index in range(polygon.shape[0]):
-            start = polygon[index]
-            end = polygon[(index + 1) % polygon.shape[0]]
-            minimum_distance = min(
-                minimum_distance,
-                _point_segment_distance(point2, start, end),
-            )
+        for loop in (polygon, *holes):
+            for index in range(loop.shape[0]):
+                start = loop[index]
+                end = loop[(index + 1) % loop.shape[0]]
+                minimum_distance = min(
+                    minimum_distance,
+                    _point_segment_distance(point2, start, end),
+                )
         if minimum_distance <= epsilon:
             return OperationResult.ok(0)
         if minimum_distance <= 10.0 * epsilon:
@@ -1273,9 +1537,18 @@ class PythonGeometryBackend:
         )
         if location == 0:
             return OperationResult.ok(0)
-        if location == 1:
-            return OperationResult.ok(1)
-        return OperationResult.ok(-1)
+        if location < 0:
+            return OperationResult.ok(-1)
+        for hole in holes:
+            hole_loc = point_in_polygon_exact(
+                tuple(point2),
+                tuple(tuple(vertex) for vertex in hole),
+            )
+            if hole_loc == 0:
+                return OperationResult.ok(0)
+            if hole_loc == 1:
+                return OperationResult.ok(-1)
+        return OperationResult.ok(1)
 
     def measure_shell(
         self,
@@ -1326,7 +1599,7 @@ class PythonGeometryBackend:
                         ),
                     ),
                 )
-            if face.inner_loops:
+            if face.inner_loops and not self._capabilities.faces_with_holes:
                 return OperationResult.stop(
                     OperationStatus.UNSUPPORTED,
                     diagnostics=(
@@ -1337,57 +1610,31 @@ class PythonGeometryBackend:
                         ),
                     ),
                 )
-            vertex_ids = []
-            if face_use.orientation == 1:
-                ordered_edge_ids = face.outer_loop.edge_ids
-            else:
-                ordered_edge_ids = tuple(reversed(face.outer_loop.edge_ids))
-            for edge_id in ordered_edge_ids:
-                edge = edges.get(edge_id)
-                if edge is None:
-                    return OperationResult.stop(
-                        OperationStatus.FAILED,
-                        diagnostics=(
-                            _diagnostic(
-                                "INVALID_EDGE_INCIDENCE",
-                                "geometry.backend.python.measure_shell",
-                                "Shell references an unknown edge",
-                                Severity.ERROR,
-                            ),
-                        ),
-                    )
-                if face_use.orientation == 1:
-                    vertex_ids.append(edge.start_vertex_id)
-                else:
-                    vertex_ids.append(edge.end_vertex_id)
-            coordinates = []
-            for vertex_id in vertex_ids:
-                if vertex_id not in vertices:
-                    return OperationResult.stop(
-                        OperationStatus.FAILED,
-                        diagnostics=(
-                            _diagnostic(
-                                "INVALID_EDGE_INCIDENCE",
-                                "geometry.backend.python.measure_shell",
-                                "Shell references an unknown vertex",
-                                Severity.ERROR,
-                            ),
-                        ),
-                    )
-                coordinates.append(vertices[vertex_id])
-            if len(coordinates) < 3:
-                return OperationResult.stop(
-                    OperationStatus.FAILED,
-                    diagnostics=(
-                        _diagnostic(
-                            "INVALID_EDGE_INCIDENCE",
-                            "geometry.backend.python.measure_shell",
-                            "Face has fewer than three boundary vertices",
-                            Severity.ERROR,
-                        ),
-                    ),
+            outer_res = _extract_loop_coordinates(
+                face.outer_loop.edge_ids,
+                face_use.orientation,
+                edges,
+                vertices,
+                "geometry.backend.python.measure_shell",
+            )
+            if not outer_res.is_success or outer_res.value is None:
+                return outer_res  # type: ignore[return-value]
+            hole_coords_list: list[list[np.ndarray]] = []
+            for inner_loop in face.inner_loops:
+                inner_res = _extract_loop_coordinates(
+                    inner_loop.edge_ids,
+                    face_use.orientation,
+                    edges,
+                    vertices,
+                    "geometry.backend.python.measure_shell",
                 )
-            face_triangles = _triangulate_polygon_3d(coordinates)
+                if not inner_res.is_success or inner_res.value is None:
+                    return inner_res  # type: ignore[return-value]
+                hole_coords_list.append(inner_res.value)
+            face_triangles = _triangulate_polygon_3d(
+                outer_res.value,
+                hole_coords_list=hole_coords_list,
+            )
             if face_triangles is None:
                 return OperationResult.stop(
                     OperationStatus.FAILED,
@@ -1445,10 +1692,8 @@ class PythonGeometryBackend:
         epsilon = self._tolerances.position_residual_m
         point = readonly_float_array(point_xyz, expected_shape=(3,))
 
-        shell = next(
-            (shell for shell in system.shells if shell.shell_id == block.outer_shell_id),
-            None,
-        )
+        shells = {s.shell_id: s for s in system.shells}
+        shell = shells.get(block.outer_shell_id)
         if shell is None:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -1462,7 +1707,7 @@ class PythonGeometryBackend:
                 ),
             )
 
-        if block.cavity_shell_ids:
+        if block.cavity_shell_ids and not self._capabilities.multiple_shells:
             return OperationResult.stop(
                 OperationStatus.UNSUPPORTED,
                 diagnostics=(
@@ -1473,6 +1718,23 @@ class PythonGeometryBackend:
                     ),
                 ),
             )
+
+        active_shells = [shell]
+        for cavity_shell_id in block.cavity_shell_ids:
+            cav_shell = shells.get(cavity_shell_id)
+            if cav_shell is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        _diagnostic(
+                            "INVALID_EDGE_INCIDENCE",
+                            "geometry.backend.python.point_in_block",
+                            "Block references an unknown cavity shell",
+                            Severity.ERROR,
+                        ),
+                    ),
+                )
+            active_shells.append(cav_shell)
 
         faces = {
             face.face_id: face
@@ -1491,94 +1753,70 @@ class PythonGeometryBackend:
         }
 
         triangles = []
-        for face_use in shell.face_uses:
-            face = faces.get(face_use.face_id)
-            if face is None:
-                return OperationResult.stop(
-                    OperationStatus.FAILED,
-                    diagnostics=(
-                        _diagnostic(
-                            "INVALID_EDGE_INCIDENCE",
-                            "geometry.backend.python.point_in_block",
-                            "Block shell references an unknown face",
-                            Severity.ERROR,
-                        ),
-                    ),
-                )
-            if face.inner_loops:
-                return OperationResult.stop(
-                    OperationStatus.UNSUPPORTED,
-                    diagnostics=(
-                        _diagnostic(
-                            "UNSUPPORTED_GEOMETRY",
-                            "geometry.backend.python.point_in_block",
-                            "Faces with holes are unsupported in P0",
-                        ),
-                    ),
-                )
-            polygon = []
-            if face_use.orientation == 1:
-                ordered_edge_ids = face.outer_loop.edge_ids
-            else:
-                ordered_edge_ids = tuple(reversed(face.outer_loop.edge_ids))
-            for edge_id in ordered_edge_ids:
-                edge = edges.get(edge_id)
-                if edge is None:
+        for active_shell in active_shells:
+            for face_use in active_shell.face_uses:
+                face = faces.get(face_use.face_id)
+                if face is None:
                     return OperationResult.stop(
                         OperationStatus.FAILED,
                         diagnostics=(
                             _diagnostic(
                                 "INVALID_EDGE_INCIDENCE",
                                 "geometry.backend.python.point_in_block",
-                                "Block shell references an unknown edge",
+                                "Block shell references an unknown face",
                                 Severity.ERROR,
                             ),
                         ),
                     )
-                vertex_id = (
-                    edge.start_vertex_id
-                    if face_use.orientation == 1
-                    else edge.end_vertex_id
+                if face.inner_loops and not self._capabilities.faces_with_holes:
+                    return OperationResult.stop(
+                        OperationStatus.UNSUPPORTED,
+                        diagnostics=(
+                            _diagnostic(
+                                "UNSUPPORTED_GEOMETRY",
+                                "geometry.backend.python.point_in_block",
+                                "Faces with holes are unsupported in P0",
+                            ),
+                        ),
+                    )
+                outer_res = _extract_loop_coordinates(
+                    face.outer_loop.edge_ids,
+                    face_use.orientation,
+                    edges,
+                    vertices,
+                    "geometry.backend.python.point_in_block",
                 )
-                if vertex_id not in vertices:
+                if not outer_res.is_success or outer_res.value is None:
+                    return outer_res  # type: ignore[return-value]
+                hole_coords_list: list[list[np.ndarray]] = []
+                for inner_loop in face.inner_loops:
+                    inner_res = _extract_loop_coordinates(
+                        inner_loop.edge_ids,
+                        face_use.orientation,
+                        edges,
+                        vertices,
+                        "geometry.backend.python.point_in_block",
+                    )
+                    if not inner_res.is_success or inner_res.value is None:
+                        return inner_res  # type: ignore[return-value]
+                    hole_coords_list.append(inner_res.value)
+                face_triangles = _triangulate_polygon_3d(
+                    outer_res.value,
+                    hole_coords_list=hole_coords_list,
+                )
+                if face_triangles is None:
                     return OperationResult.stop(
                         OperationStatus.FAILED,
                         diagnostics=(
                             _diagnostic(
                                 "INVALID_EDGE_INCIDENCE",
                                 "geometry.backend.python.point_in_block",
-                                "Block shell references an unknown vertex",
+                                "Face polygon triangulation failed",
                                 Severity.ERROR,
                             ),
                         ),
                     )
-                polygon.append(vertices[vertex_id])
-            if len(polygon) < 3:
-                return OperationResult.stop(
-                    OperationStatus.FAILED,
-                    diagnostics=(
-                        _diagnostic(
-                            "INVALID_EDGE_INCIDENCE",
-                            "geometry.backend.python.point_in_block",
-                            "Face has fewer than three boundary vertices",
-                            Severity.ERROR,
-                        ),
-                    ),
-                )
-            face_triangles = _triangulate_polygon_3d(polygon)
-            if face_triangles is None:
-                return OperationResult.stop(
-                    OperationStatus.FAILED,
-                    diagnostics=(
-                        _diagnostic(
-                            "INVALID_EDGE_INCIDENCE",
-                            "geometry.backend.python.point_in_block",
-                            "Face polygon triangulation failed",
-                            Severity.ERROR,
-                        ),
-                    ),
-                )
-            triangles.extend(face_triangles)
+                triangles.extend(face_triangles)
 
         if not triangles:
             return OperationResult.stop(

@@ -99,6 +99,30 @@ def summarize_blocks(
             )
             return OperationResult.stop(measured.status, diagnostics=diagnostics)
         volume = float(measured.value.value)
+        for cavity_shell_id in block.cavity_shell_ids:
+            cav_shell = shells_by_id.get(cavity_shell_id)
+            if cav_shell is None:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="OPEN_SHELL",
+                            severity=Severity.ERROR,
+                            stage="postprocessing.statistics",
+                            message=(
+                                f"Missing cavity shell {cavity_shell_id} "
+                                f"for block {block.block_id}"
+                            ),
+                        ),
+                    ),
+                )
+            cav_measured = backend.measure_shell(cav_shell, candidate.arrangement)
+            if not cav_measured.is_success or cav_measured.value is None:
+                return OperationResult.stop(
+                    cav_measured.status,
+                    diagnostics=cav_measured.diagnostics,
+                )
+            volume += float(cav_measured.value.value)
         if not math.isfinite(volume) or volume <= 0.0:
             return OperationResult.stop(
                 OperationStatus.FAILED,

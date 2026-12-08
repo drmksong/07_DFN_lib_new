@@ -90,7 +90,7 @@ def _prepare_polygon_region(
     context: RunContext,
     origin_shift_xyz: np.ndarray | None = None,
 ) -> OperationResult[PolygonRegion]:
-    if region.hole_loops_uv:
+    if region.hole_loops_uv and not context.config.requested_capabilities.faces_with_holes:
         return OperationResult.stop(
             OperationStatus.UNSUPPORTED,
             diagnostics=(
@@ -230,11 +230,83 @@ def _prepare_polygon_region(
                     ),
                 )
 
+    normalized_holes: list[np.ndarray] = []
+    for raw_hole in region.hole_loops_uv:
+        hole = (
+            readonly_float_array(raw_hole, expected_shape=(None, 2)) * unit_scale
+        )
+        if not np.all(np.isfinite(hole)) or hole.shape[0] < 3:
+            return OperationResult.stop(
+                OperationStatus.FAILED,
+                diagnostics=(
+                    Diagnostic(
+                        code="INPUT_DEGENERATE_FACE",
+                        severity=Severity.ERROR,
+                        stage="normalization.prepare",
+                        message="Hole loop has fewer than three vertices or non-finite coordinates",
+                        source_ids=(source_id,),
+                    ),
+                ),
+            )
+        h_count = hole.shape[0]
+        for idx in range(h_count):
+            if float(np.linalg.norm(hole[(idx + 1) % h_count] - hole[idx])) <= pos_tol:
+                return OperationResult.stop(
+                    OperationStatus.FAILED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="INPUT_DEGENERATE_FACE",
+                            severity=Severity.ERROR,
+                            stage="normalization.prepare",
+                            message="Hole loop contains a zero-length or degenerate edge",
+                            source_ids=(source_id,),
+                        ),
+                    ),
+                )
+        h_area = _signed_area_2d(hole)
+        if abs(h_area) <= area_tol:
+            return OperationResult.stop(
+                OperationStatus.FAILED,
+                diagnostics=(
+                    Diagnostic(
+                        code="INPUT_DEGENERATE_FACE",
+                        severity=Severity.ERROR,
+                        stage="normalization.prepare",
+                        message="Hole loop has zero or degenerate area",
+                        source_ids=(source_id,),
+                    ),
+                ),
+            )
+        if h_area > 0.0:
+            hole = hole[::-1].copy()
+        for first in range(h_count):
+            a0 = hole[first]
+            a1 = hole[(first + 1) % h_count]
+            for second in range(first + 2, h_count):
+                if first == 0 and second == h_count - 1:
+                    continue
+                b0 = hole[second]
+                b1 = hole[(second + 1) % h_count]
+                if _segments_intersect_2d(a0, a1, b0, b1, pos_tol):
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INPUT_SELF_INTERSECTING_FACE",
+                                severity=Severity.ERROR,
+                                stage="normalization.prepare",
+                                message="Hole loop is self-intersecting",
+                                source_ids=(source_id,),
+                            ),
+                        ),
+                    )
+        normalized_holes.append(hole)
+
     return OperationResult.ok(
         PolygonRegion(
             frame=LocalFrame(origin_xyz=origin, basis_xyz=basis),
             outer_loop_uv=outer_loop,
-            hole_loops_uv=(),
+            hole_loops_uv=tuple(normalized_holes),
             geometry_ref=region.geometry_ref,
         )
     )

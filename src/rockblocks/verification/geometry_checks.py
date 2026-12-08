@@ -470,6 +470,74 @@ def check_geometric_incidence(
                 ),
             )
 
+        for inner_loop in face.inner_loops:
+            if len(inner_loop.edge_ids) < 3:
+                return CheckResult(
+                    check_id="geometry.incidence",
+                    status=CheckStatus.FAIL,
+                    method="inner hole loop edge count check",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.geometry_checks",
+                            message=f"Face {int(face.face_id)} inner loop has fewer than three edges",
+                        ),
+                    ),
+                )
+            inner_edges = []
+            for eid in inner_loop.edge_ids:
+                edge = edge_by_id.get(eid)
+                if edge is None:
+                    return CheckResult(
+                        check_id="geometry.incidence",
+                        status=CheckStatus.FAIL,
+                        method="inner hole loop edge existence check",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.geometry_checks",
+                                message=f"Face {int(face.face_id)} inner loop references unknown EdgeId {int(eid)}",
+                            ),
+                        ),
+                    )
+                inner_edges.append(edge)
+            for idx in range(len(inner_edges)):
+                next_idx = (idx + 1) % len(inner_edges)
+                if inner_edges[idx].end_vertex_id != inner_edges[next_idx].start_vertex_id:
+                    return CheckResult(
+                        check_id="geometry.incidence",
+                        status=CheckStatus.FAIL,
+                        method="inner hole loop chaining",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.geometry_checks",
+                                message=f"Face {int(face.face_id)} inner loop is not chained",
+                            ),
+                        ),
+                    )
+            if any(
+                abs(float(np.dot(vertices[e.start_vertex_id] - anchor, face_normal)))
+                > 10.0 * pos_tol
+                for e in inner_edges
+            ):
+                return CheckResult(
+                    check_id="geometry.incidence",
+                    status=CheckStatus.FAIL,
+                    method="inner hole loop coplanarity check",
+                    diagnostics=(
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.geometry_checks",
+                            message=f"Face {int(face.face_id)} inner loop deviates from face plane",
+                        ),
+                    ),
+                )
+
         if working_surfaces:
             if not face.support_surface_ids:
                 return CheckResult(
