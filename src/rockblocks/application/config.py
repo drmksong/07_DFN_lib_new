@@ -22,7 +22,7 @@ class Capabilities:
     faces_with_holes: bool
     multiple_shells: bool
     nonmanifold_contacts: bool
-    excavation: bool
+    excavation: bool = False
     fracture_embedding: bool = False
 
 

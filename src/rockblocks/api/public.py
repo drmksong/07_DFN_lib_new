@@ -276,7 +276,7 @@ def excavate(
             ),
             "diagnostics": _diagnostic_payload(result.diagnostics),
             "limitations": [
-                "P0 excavation carving is unsupported",
+                "P4-02 candidate carving is implemented; P4-03 reconstruction and independent validation remain pending",
             ],
         },
     )

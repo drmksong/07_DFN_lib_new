@@ -429,6 +429,7 @@ class PythonGeometryBackend:
         faces_with_holes: bool = False,
         multiple_shells: bool = False,
         nonmanifold_contacts: bool = False,
+        excavation: bool = False,
         fracture_embedding: bool = False,
     ) -> None:
         self._tolerances = tolerances
@@ -443,6 +444,7 @@ class PythonGeometryBackend:
             faces_with_holes=bool(faces_with_holes),
             multiple_shells=bool(multiple_shells),
             nonmanifold_contacts=bool(nonmanifold_contacts),
+            excavation=bool(excavation),
             fracture_embedding=bool(fracture_embedding),
         )
 

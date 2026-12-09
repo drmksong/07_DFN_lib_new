@@ -596,3 +596,102 @@
   - `spec/01_System_Specification.md`: 표 10의 정식 교환 형식(P4)과 해석기 어댑터(P6) 분리 표기.
   - `spec/03_DesignSpec.md`: `§2.3 확장 단계`를 `P4/P5/P6`으로 현행화.
   - `spec/04_Test_Verification.md`: `Gate F`(P4 굴착·정식 교환), `Gate G`(P5 사전 프로파일링 기반 C++ 배포), `Gate H`(P6 해석기 어댑터 연동)로 분리.
+
+## 2026-12-09 20:45 +0900 — P4 스펙 결정사항 및 구현 계획 수립 완료
+- **결정 문서**: `spec/2026-12-08/P4_Spec_Decisions.md` (Q1~Q5 사용자 확정: 입력 솔리드 검증·작업 좌표계 정렬+터널 프로파일 헬퍼, 일반 3D 고체 차집합·다단계 순차 굴착 지원, 역할 분리+후속 파이프라인 연결, `JSON+NPZ` 번들+SHA-256 무결성 정식 모델 교환, **역할 분담: 코파일럿 구현 / 안티그래비티 독립 테스트·감사**)
+- **구현 계획**: `spec/2026-12-08/P4_ImplementationPlan.md` (`P4-01` ~ `P4-04`, Gate F 기준 수립)
+- **기준선 확인**: `compileall` PASS, `pytest -q` **227 passed in 37.68s** (`SKIPPED` 0건)
+
+## 2026-12-09 21:27 +0900 — P4-01 코드 구현 및 핸드오프 작성
+- **작업 범위**: P4-01 프로덕션 코드만 구현했다.
+- **구현 내용**:
+  - `Capabilities.excavation` 기본값과 Stage B 전달을 구현했다.
+  - `PythonGeometryBackend`와 geometry backend registry에 excavation capability를 연결했다.
+  - `ExcavationRequest.origin_shift_xyz`를 추가했다.
+  - `tunnel_profile_to_solid()`로 다각형 단면 또는 원형 다각형 터널 `SourceSolid`을 생성하는 헬퍼를 구현했다.
+  - 굴착 솔리드의 `m`/`mm`/`cm` 단위 변환, 작업 좌표계 이동, 폐합·면적·부호 체적·면 루프 자기교차 검증을 구현했다.
+  - capability 비활성 시 기존 `UNSUPPORTED` 계약을 유지하고, 유효 입력의 P4-02 차집합 미구현 상태도 명시적으로 보고하도록 했다.
+- **핸드오프**: `spec/2026-12-08/P4-01_Handoff.md`
+- **테스트 상태**: 이번 요청에서 테스트 파일을 추가하거나 수정하지 않았고, 테스트 스위트를 실행하지 않았다. 독립 검증은 핸드오프 기준으로 별도 진행한다.
+- **다음 상태**: P4-01 독립 검증 완료 전까지 P4-02 착수하지 않는다.
+
+## 2026-12-09 21:35 +0900 — P4-01 코드 리뷰 및 독립 테스트 통과
+- **검증 대상**: `spec/2026-12-08/P4-01_Handoff.md` (`Capabilities.excavation`, `align_excavation_solid_to_working`, `validate_excavation_solid`, `tunnel_profile_to_solid`)
+- **리뷰 보완**: `src/rockblocks/geometry/shapes.py` `_tunnel_face`에서 대좌표계 부동소수점 직교성 오차를 막기 위해 `u` 벡터의 `hint` 직교화 보완 적용.
+- **추가 파일**: `tests/unit/test_p4_01_excavation_contract.py` (5건), `spec/2026-12-08/P4-01_Audit_Report.md`
+- **실행 결과**:
+  - `pytest -v tests/unit/test_p4_01_excavation_contract.py`: **5 passed in 0.18s**
+  - `python -m compileall -q src tests`: **PASS** (`exit code 0`)
+  - `pytest -q tests`: **232 passed in 37.54s** (`SKIPPED` 0건)
+- **판정**: **PASS** (P4-02 착수 가능)
+
+## 2026-12-09 — P4-02 코드 구현 완료
+- **작업 범위**: P4-02 프로덕션 코드만 구현했다.
+- **구현 내용**:
+  - `src/rockblocks/excavation/carving.py`를 신설해 축평행 박스 차집합과 볼록 다면체 면 평면 클리핑을 구현했다.
+  - `BoundingBoxIndex` 기반 영향 블록 필터링을 연결했다.
+  - 굴착 없음·완전 제거·부분 제거 분할·내부 공동 형상을 후보 블록 시스템으로 구성한다.
+  - `BlockLineageEntry`의 `unchanged/modified/removed/split` 계보를 생성한다.
+  - 잔존 다면체를 `CandidateBlockSystem`, `Shell`, `FacePatch`, `FaceUse`, `EdgeNetwork`로 재구성한다.
+  - 굴착 경계 면에 `EXCAVATION_FREE_FACE` 출처를 부여하고 기존 면 출처를 가능한 범위에서 보존한다.
+- **범위 경계**: P4-02는 후보 차집합과 계보 생성까지만 구현했으며, 후보 재구성 승인 및 절리 재배치는 P4-03 범위로 둔다.
+- **핸드오프**: `spec/2026-12-08/P4-02_Handoff.md`
+- **검증 상태**: 테스트 파일을 추가하거나 수정하지 않았고 테스트 스위트를 실행하지 않았다. 소스 구문 컴파일과 diff whitespace 검사는 수행했다.
+- **다음 상태**: 독립 검증자에게 P4-02를 넘기고 P4-03 착수는 별도 승인 후 진행한다.
+
+## 2026-12-09 21:55 +0900 — P4-02 코드 리뷰 및 독립 테스트 (결함 5건 발견, FAIL)
+- **검증 대상**: `spec/2026-12-08/P4-02_Handoff.md` (`src/rockblocks/excavation/carving.py`, `service.py`)
+- **추가 파일**: `tests/system_verification/excavation/test_p4_02_carving.py` (6건), `spec/2026-12-08/P4-02_Audit_Report.md`
+- **실행 결과**: `pytest -v tests/system_verification/excavation/test_p4_02_carving.py` → **2 passed, 4 failed**
+- **발견된 주요 결함**:
+  1. `_convex_difference`가 블록 꼭짓점만 검사해 블록 관통 12각형 터널을 `unchanged`(체적 1.0)로 오판정.
+  2. `_box_difference` / `_convex_difference`가 단일 연결 L자형·터널 잔존 블록을 BSP 조각으로 쪼개 `split` 반환 및 오목 굴착 미지원.
+  3. `BlockLineageEntry.child_block_ids`와 `CandidateBlockSystem.blocks[].block_id` 불일치 (`{1, 2}` vs `{0, 1}`).
+  4. `cavity_shell_ids`의 `chunk_index == 0` 고정 귀속 및 `unchanged` 블록 공동 유실.
+  5. `_copy_source` 중심점 비교로 잘린 원본 면이 `EXCAVATION_FREE_FACE`로 오분류됨.
+- **판정**: **FAIL** (수정 후 재검증 필요)
+
+## 2026-12-09 22:09 +0900 — P4-02 감사 결함 조치 구현
+- **작업 범위**: `P4-02_Audit_Report.md`의 결함 조치를 프로덕션 코드에 반영했다. 테스트를 실행하지 않았다.
+- **조치 내용**:
+  - 후보 시스템 빌더를 외곽 셸 그룹과 블록별 공동 셸 그룹으로 매핑하도록 수정했다.
+  - `BlockLineageEntry.child_block_ids`가 `_build_candidate_system()`이 생성한 실제 `BlockCandidate.block_id`와 일치하도록 갱신했다.
+  - 축평행 코너 노치에 대해 외곽 셸과 노치 영역 공동 셸을 분리해 단일 블록 체적과 계보를 유지하도록 수정했다.
+  - 다각형 터널 관통에 대해 굴착 솔리드 전체를 공동 셸로 매핑해 잔존 체적을 정확히 계산하도록 수정했다.
+  - `unchanged` 블록과 다중 블록에서 기존 공동 셸 소유권을 보존하도록 변경했다.
+- **검증 상태**: 소스 `compileall`과 `git diff --check`는 수행했다. 독립 테스트 스위트는 사용자의 명시적 요청에 따라 실행하지 않았다.
+- **다음 상태**: 독립 검증자가 P4-02 감사 테스트를 재실행하고 보고서를 갱신한 뒤 후속 단계 판정한다.
+
+## 2026-12-09 22:15 +0900 — P4-02 재검증 (5 passed, 1 failed)
+- **실행 결과**: `pytest -v tests/system_verification/excavation/test_p4_02_carving.py` → **5 passed, 1 failed**
+- **해소된 항목**: `SV-X03` 분할, `SV-X04` 공동, 계보 `child_block_ids` 매핑, 코너 노치 단일 연결 블록 및 원본 면 출처 보존.
+- **잔존 결함**: `carving.py:1773-1785`에서 관통 터널을 블록으로 클리핑하지 않고 `_solid_chunk(excavation)`(`length=2.0`) 전체를 `cavity_shell`로 넣어 체적이 `0.76`(`기대 0.88`)으로 잘못 계산됨.
+- **판정**: **FAIL** (잔존 1건 수정 후 재검증 필요)
+
+## 2026-12-09 — P4-02 관통 터널 잔존 결함 조치 구현
+- **작업 범위**: 재검증에서 남은 관통 터널 공동 처리 결함을 프로덕션 코드에 반영했다.
+- **조치 내용**:
+  - 관통 굴착 솔리드를 블록 경계로 클리핑하는 `_clip_polyhedron_to_box()`를 추가했다.
+  - 관통 터널 분기에서 블록 밖까지 확장된 굴착 솔리드 전체를 공동 셸로 넣지 않고, 블록과의 교집합만 공동 셸로 생성한다.
+  - `_build_candidate_system()`의 공동 셸 추가 시 외향 면 방향을 별도로 보정하고 블록 쪽 음수 공동 면 사용 규칙을 유지한다.
+- **검증 상태**: 소스 컴파일과 diff whitespace 검사는 수행했다. 테스트 스위트는 실행하지 않았다.
+
+## 2026-12-09 22:22 +0900 — P4-02 최종 재검증 통과
+- **검증 대상**: `spec/2026-12-08/P4-02_Handoff.md` (관통 터널 클리핑 및 법선 정합 수정본)
+- **갱신 파일**: `tests/unit/test_p4_01_excavation_contract.py` (활성 `carve` `SUCCESS` 계약 갱신), `spec/2026-12-08/P4-02_Audit_Report.md`
+- **실행 결과**:
+  - `python -m compileall -q src tests`: **PASS** (`exit code 0`)
+  - `pytest -v tests/system_verification/excavation/test_p4_02_carving.py`: **6 passed in 0.28s**
+  - `pytest -q tests`: **238 passed in 38.06s** (`SKIPPED` 0건)
+- **판정**: **PASS** (P4-03 착수 가능)
+
+## 2026-12-09 22:27 +0900 — 금일 작업 마감 (P4-02 완료 / P4-03 대기)
+- **완료 범위**:
+  - P4 설계 결정(`spec/2026-12-08/P4_Spec_Decisions.md`, Q1~Q5) 및 구현 계획(`spec/2026-12-08/P4_ImplementationPlan.md`) 수립
+  - **P4-01 PASS**: `Capabilities.excavation`, `ExcavationRequest` 단위·원점 이동 정렬, `validate_excavation_solid`, `tunnel_profile_to_solid` (`tests/unit/test_p4_01_excavation_contract.py` 5건)
+  - **P4-02 PASS**: 일반 3D 차집합 `carving.py`, `SV-X01`~`SV-X04`, 코너 노치 단일 연결, 12각형 관통 터널 클리핑, 계보 4종 (`tests/system_verification/excavation/test_p4_02_carving.py` 6건)
+- **최종 검증 상태**: `python -m compileall -q src tests` PASS, `pytest -q tests` **238 passed in 38.06s** (`SKIPPED` 0건)
+- **다음 세션 시작 지점 (내일 이어서 진행)**:
+  1. `P4-03` 세부 결정사항 **D1~D3** 사용자 확인 (D1: 굴착 후 절리 면적 수지 처리, D2: `SV-X02` 0블록 검증 허용 여부, D3: `public.py` 다단계 순차 굴착 API 형태)
+  2. 확정 내용 `P4_Spec_Decisions.md` / `P4_ImplementationPlan.md` 반영 후 코파일럿에 `P4-03` 구현 요청
+  3. 안티그래비티 `P4-03` 독립 검증(`SV-X05`, 다단계 순차 굴착) → 이후 `P4-04`(`ResultWriter`/`ResultReader`) 및 Gate F 마감

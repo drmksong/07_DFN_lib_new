@@ -23,6 +23,7 @@ def create_geometry_backend(
                 faces_with_holes=config.requested_capabilities.faces_with_holes,
                 multiple_shells=config.requested_capabilities.multiple_shells,
                 nonmanifold_contacts=config.requested_capabilities.nonmanifold_contacts,
+                excavation=config.requested_capabilities.excavation,
                 fracture_embedding=config.requested_capabilities.fracture_embedding,
             )
         )
