@@ -1227,7 +1227,7 @@ Python/C++ 교체 대상 연산에는 다음을 명시한다.
 | 7   | 셸 포함 관계와 외부 공간 분류 방법   | **P0 확정 / 확장 연기** | `03 §7.3 G`·`§16.1` 방향성 입체각 합 + 내향 법선 이진 축소 대표점 + 단일 셸 외곽/외부 분류, 복수 셸은 `UNSUPPORTED_MULTIPLE_SHELLS`                                                                                     |          복수 셸·공동 포함 트리: P2(Gate E)           |
 | 8   | 누락·중첩의 독립 검증 방법        | **P0 확정 / 구현 재검증** | `03 §24.2` `system_checks.py` 비공개 볼록 셀 분할 기준 분할 + `point_in_block`/국소 원점 `measure_shell` 교차 검증(`maximum_reference_cells` 초과 시 `INDETERMINATE`)                                                 | Gate D 재검증 / 일반 3D 불리언: P4/P5 |
 | 9   | 초기 수치 공차와 모델 크기 적용 규칙  | **P0 확정 / 확장 연기** | P0 지원 스케일 $s \in [10^{-3}, 10^3]$ (특성 길이 $L \in [10^{-3}, 10^3]\text{ m}$, 전역 좌표 $\|\mathbf{x}\|_\infty \le 10^4\text{ m}$), 단위 정육면체 기본 공차 및 차원 비례 공차($s^1, s^2, s^3$) 명시 전달(자동 스케일링 금지) | 대좌표($10^6\text{ m}$) 작업 원점 이동 정책: P1(Gate E) |
-| 10  | 초기 지원 프로파일과 명시적 제외 범위  | **P0 확정 / 확장 연기** | `03 §2.1` P0 프로파일(`Capabilities` 전 항목 `False`), 실행 산출물 `JSON + NPZ` (`artifact_schema_version="p0.v1"`)                                                                                  |         정식 교환 형식·해석기 연동: P4(Gate F)          |
+| 10  | 초기 지원 프로파일과 명시적 제외 범위  | **P0 확정 / 확장 연기** | `03 §2.1` P0 프로파일(`Capabilities` 전 항목 `False`), 실행 산출물 `JSON + NPZ` (`artifact_schema_version="p0.v1"`)                                                                                  |         정식 교환 형식: P4(Gate F), 해석기 어댑터: P6          |
 
 이 항목들은 이름만 정한 상태에서 구현자가 임의로 결정하지 않는다.
 

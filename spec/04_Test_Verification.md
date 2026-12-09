@@ -2812,21 +2812,26 @@ Gate E는 **P1(공면·다중 교차·대좌표·제한적 복구)**과 **P2(오
 - **P2 Gate E2 (후속 범위)**:
   - 오목 입력(`concave_polygons`), 내부 구멍(`faces_with_holes`), 복수 셸(`multiple_shells`, `SV-M01~M02`)
 
-## Gate F — 후속 연구 연동
+## Gate F — 굴착 및 정식 모델 교환 (P4)
 
-- 절리 재배치.
-- 굴착.
-- 계보.
-- 해석기 출력.
-- 해당 기능의 실제 Verification.
+- 굴착(`SV-X01`~`SV-X03` 등).
+- 계보(`unchanged`/`modified`/`removed`/`split`).
+- 자유면·절리면 출처 분리 및 굴착 후 재검증·절리 재배치.
+- 정식 모델 교환 형식(`ResultWriter`/`ResultReader`).
 
-## Gate G — 선택적 C++ 배포
+## Gate G — 선택적 C++ 배포 (P5)
 
+- 사전 프로파일링 기반 병목 핫스팟 선정 보고서.
 - 공통 기능 동등성.
 - 메모리 계약.
 - 성능 개선.
 - 빌드·설치 재현성.
 - 회귀 시험.
+
+## Gate H — 해석기 어댑터 연동 (P6, 후속)
+
+- DEM/DDA 어댑터 출력 및 compatibility 검증.
+- 해당 기능의 실제 Verification.
 
 ---
 

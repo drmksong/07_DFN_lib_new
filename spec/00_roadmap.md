@@ -124,7 +124,9 @@
 
 ---
 
-## P4 — 굴착과 해석기 연동
+## P4 — 굴착과 정식 모델 교환
+
+> *(참고: DEM/DDA 해석기 어댑터 연동은 외부 해석기 개발 완료 후 **P6**으로 분리·연기한다.)*
 
 **우선 결정**
 
@@ -150,23 +152,22 @@
 - 정식 모델 교환 형식
   - `ResultWriter`/`ResultReader`
   - JSON, NPZ 또는 별도 형식
-  - 해석기별 compatibility 정책
-- 해석기 어댑터 범위
-  - DEM/DDA 중 우선 대상
-  - 동적 접촉과 초기 인접성의 분리
+  - 정식 스키마 버전 및 무결성 정책
 
 근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:137), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:3440), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:3653)
 
 ---
 
-## P5 — 선택적 C++ 백엔드
+## P5 — 프로파일링 기반 선택적 C++ 백엔드
 
 **우선 결정**
 
-- 이전 범위
-  - 면 쌍 교차만 이전할지
-  - 선분 교차, 측정, 포함 판정까지 포함할지
-  - 위상 추적 전체 이전 여부
+- 사전 프로파일링 및 포팅 대상 선정 로직 (**필수 선행**)
+  - 대규모 DFN + 굴착 벤치마크 스위트 정의
+  - 단계별/함수별 실행 시간(`cProfile` / `perf_counter`) 및 호출 빈도·NumPy 오버헤드 측정
+  - 정량적 포팅 선정 기준(시간 점유율 임계치, FFI 호출 오버헤드 대비 순이득)으로 핫스팟 확정
+- 이전 범위 (프로파일링 결과로 선정)
+  - 면 쌍 교차, 선분 교차, 측정, 포함 판정 또는 위상 추적 중 병목 구간 확정
 - 네이티브 모듈 인터페이스
   - 배열 소유권
   - 연속 메모리 요구
@@ -186,9 +187,23 @@
 - 빌드 배포 범위
   - 지원 운영체제
   - 컴파일러와 빌드 옵션
-  - native 미탑재 시 동작
+  - native 미탑재 시 Python 백엔드 fallback 동작
 
 근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:138), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:4321)
+
+---
+
+## P6 — 해석기 연동 (DEM/DDA 어댑터, 후속)
+
+> *(개발 중인 외부 해석기 인터페이스 사양 확정 후 착수한다.)*
+
+**우선 결정**
+
+- 해석기별 compatibility 정책
+- 해석기 어댑터 범위
+  - DEM/DDA 중 우선 대상
+  - 동적 접촉과 초기 인접성의 분리
+  - 절리 패치(`EmbeddedFracturePatch`)·자유면·계보의 해석기 입력 매핑
 
 ---
 
