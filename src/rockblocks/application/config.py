@@ -23,6 +23,7 @@ class Capabilities:
     multiple_shells: bool
     nonmanifold_contacts: bool
     excavation: bool
+    fracture_embedding: bool = False
 
 
 @dataclass(frozen=True, slots=True)

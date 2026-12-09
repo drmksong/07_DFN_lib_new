@@ -47,6 +47,9 @@ from rockblocks.geometry._triangulation import (
     triangulate_polygon_with_holes_2d,
 )
 from rockblocks.geometry.arrays import readonly_float_array
+from rockblocks.fracture_embedding.clipping import (
+    clip_surface_to_block as _clip_surface_to_block,
+)
 from rockblocks.normalization.coplanar import convex_polygon_intersection
 
 
@@ -60,6 +63,7 @@ P0_CAPABILITIES = Capabilities(
     multiple_shells=False,
     nonmanifold_contacts=False,
     excavation=False,
+    fracture_embedding=False,
 )
 
 
@@ -425,6 +429,7 @@ class PythonGeometryBackend:
         faces_with_holes: bool = False,
         multiple_shells: bool = False,
         nonmanifold_contacts: bool = False,
+        fracture_embedding: bool = False,
     ) -> None:
         self._tolerances = tolerances
         self._name = "python"
@@ -438,6 +443,7 @@ class PythonGeometryBackend:
             faces_with_holes=bool(faces_with_holes),
             multiple_shells=bool(multiple_shells),
             nonmanifold_contacts=bool(nonmanifold_contacts),
+            fracture_embedding=bool(fracture_embedding),
         )
 
     @property
@@ -1889,15 +1895,26 @@ class PythonGeometryBackend:
         block: BlockCandidate,
         system: CandidateBlockSystem,
     ) -> OperationResult[SurfaceClipResult]:
-        return OperationResult.stop(
-            OperationStatus.UNSUPPORTED,
-            diagnostics=(
-                _diagnostic(
-                    "UNSUPPORTED_GEOMETRY",
-                    "geometry.backend.python.clip_surface_to_block",
-                    "P0 block clipping is unsupported",
+        if not self._capabilities.fracture_embedding:
+            return OperationResult.stop(
+                OperationStatus.UNSUPPORTED,
+                diagnostics=(
+                    _diagnostic(
+                        "UNSUPPORTED_GEOMETRY",
+                        "geometry.backend.python.clip_surface_to_block",
+                        "Fracture embedding capability is disabled",
+                    ),
                 ),
-            ),
+            )
+        return _clip_surface_to_block(
+            surface,
+            block,
+            system,
+            faces_with_holes=self._capabilities.faces_with_holes,
+            multiple_shells=self._capabilities.multiple_shells,
+            position_tolerance=self._tolerances.position_residual_m,
+            area_tolerance=self._tolerances.degenerate_area_m2,
+            point_in_block=self.point_in_block,
         )
 
 

@@ -228,7 +228,8 @@ def embed_fractures(
             ),
             "diagnostics": _diagnostic_payload(result.diagnostics),
             "limitations": [
-                "P0 fracture embedding block clipping is unsupported",
+                "Direct EllipseRegion embedding is unsupported; polygonize it first",
+                "Partially covered coplanar interfaces return UNCERTAIN",
             ],
         },
     )

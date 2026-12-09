@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
 from importlib.metadata import PackageNotFoundError, version as package_version
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from rockblocks.domain.enums import CheckStatus
 from rockblocks.domain.verification import VerificationReport
@@ -147,3 +147,13 @@ def write_verification_summary(
         "\n".join(summary_lines) + "\n",
     )
     return report_ref
+
+
+def write_embedding_summary(
+    payload: Mapping[str, object],
+    context: RunContext,
+) -> str:
+    return context.artifact_store.write_json(
+        "embedding_summary.json",
+        payload,
+    )

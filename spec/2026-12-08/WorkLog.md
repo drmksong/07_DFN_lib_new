@@ -492,3 +492,99 @@
   - `python -m pytest -q tests/system_verification`: **69 passed**
   - `python -m pytest -q` (전체 스위트): **200 passed**, `SKIPPED` 0건 (`36.25s`)
 - **판정**: **P2 (Gate E2) 완료** — P0(140) + P1(41) 회귀 100% 유지 및 P2(`concave_polygons`, `faces_with_holes`, `multiple_shells`, `nonmanifold_contacts`, `SV-M01~M02`) 전수 통과.
+
+---
+
+## 2026-12-09 — P3 스펙 결정사항 및 구현 계획 수립 완료
+- **결정 문서**: `spec/2026-12-08/P3_Spec_Decisions.md` (Q1~Q7 확정: 작업 좌표계 통일, 볼록 고속+오목/공동 일반 클리핑, `FracturePatchRole` 5종 분류, 유한 범위 연장 금지 `SV-E03`, `embedding_summary.json` 3종 면적 수지 검산 `SV-E04`, `Capabilities.fracture_embedding` 게이트, 원·타원 다각형 생성 헬퍼 및 원형상 이력 보존, 승인 상태 분리)
+- **구현 계획**: `spec/2026-12-08/P3_ImplementationPlan.md` (`P3-01` ~ `P3-04`, Gate E3 기준 수립)
+
+## 2026-12-09 — P3-01 코드 리뷰 및 독립 테스트 통과
+- **검증 대상**: `spec/2026-12-08/P3-01_Handoff.md` (`Capabilities.fracture_embedding`, `src/rockblocks/geometry/shapes.py`, `FractureEmbeddingService` P3-01 경계)
+- **추가 파일**: `tests/unit/test_p3_01_shapes_and_capabilities.py` (17건), `spec/2026-12-08/P3-01_Audit_Report.md`
+- **실행 결과**:
+  - `pytest tests/unit/test_p3_01_shapes_and_capabilities.py -v`: `17 passed in 0.31s`
+  - `pytest -q` (전체 스위트): `217 passed in 67.42s` (`SKIPPED` 0건)
+  - `python -m compileall -q src tests`: `exit code 0`
+- **판정**: **PASS** (P3-02 착수 가능)
+
+## 2026-12-09 11:23 +0900 — P3-02 구현 및 핸드오프 작성
+- **구현**: `clipping.py`에 볼록 반공간 클리핑과 오목/공동 블록 단면 클리핑, 경계 접촉 분리를 구현하고 Python backend 및 `FractureEmbeddingService`에 연결했다.
+- **좌표 및 역할**: 원본 유한 `SourceJoint` 영역을 단위 변환·원점 이동해 작업 좌표계로 변환하고, 후보 블록 필터링·공유면/외부면/내부 역할 및 접촉 참조를 생성한다.
+- **핸드오프**: `spec/2026-12-08/P3-02_Handoff.md`
+- **검증**: `conda run -n dlo-cq python -m compileall -q src/rockblocks` 통과, `git diff --check` 통과, 신규 Python 파일 후행 공백 검사 통과.
+- **미실행**: 테스트를 추가하거나 실행하지 않았다. 사용자 지시에 따라 외부 독립 검증이 대기 중이며, P3-02/Gate E3 합격 판정은 보류한다.
+
+## 2026-12-09 12:23 +0900 — P3-03 구현 및 핸드오프
+- **선행 상태**: P3-02는 [P3-02_Audit_Report.md](./P3-02_Audit_Report.md)에 PASS로 기록되어 있다.
+- **구현**: `embedding_summary.json`에 절리별/전체 원본, 고유 임베딩, 블록 패치 합계, 외부 제외 면적과 수지 잔차를 기록한다. 공유 인터페이스 양쪽의 패치는 고유 면적에서 한 번만 계산하며, 양쪽 면적 불일치와 수지 초과는 `FAILED` 진단으로 반환한다.
+- **형상 이력 및 승인 불변성**: `GeometryRef`의 `shape-history:` JSON과 `SourceModel.metadata`를 보고서에 보존한다. `ValidatedBlockSystem`과 `verification_report.json`은 수정하지 않는다.
+- **핸드오프**: `spec/2026-12-08/P3-03_Handoff.md`
+- **검증**: `conda run -n dlo-cq python -m compileall -q src/rockblocks` 통과, `git diff --check` 통과.
+- **미실행**: 테스트는 추가·수정·실행하지 않았다. 외부 독립 검증 및 정적 타입 검사는 대기 중이며, Gate E3는 미완료다.
+
+## 2026-12-09 — P3-02 코드 리뷰 및 독립 테스트 통과
+- **검증 대상**: `spec/2026-12-08/P3-02_Handoff.md` (`src/rockblocks/fracture_embedding/clipping.py`, `service.py`, `python_backend.py`)
+- **추가/갱신 파일**:
+  - `tests/unit/test_p3_01_shapes_and_capabilities.py` (활성 다각화 타원 embedding 계약 갱신)
+  - `tests/system_verification/embedding/test_p3_02_clipping.py` (6건: `SV-E01`~`SV-E03`, 대좌표 원점 이동, 구멍 절리, `SV-M01` 공동 호스트 블록, 불확실 대역)
+  - `spec/2026-12-08/P3-02_Audit_Report.md`
+- **실행 결과**:
+  - `pytest tests/unit/test_p3_01_shapes_and_capabilities.py tests/system_verification/embedding/test_p3_02_clipping.py -v`: `23 passed in 2.02s`
+  - `pytest -q` (전체 스위트): `223 passed in 70.45s` (`SKIPPED` 0건)
+  - `python -m compileall -q src tests`: `exit code 0`
+- **판정**: **PASS** (P3-03 착수 가능)
+
+## 2026-12-09 — P3-03 코드 리뷰 및 독립 테스트 (결함 1건 발견)
+- **검증 대상**: `spec/2026-12-08/P3-03_Handoff.md` (`embedding_summary.json`, `SV-E04` 면적 수지, 원형상 이력, 승인 불변성)
+- **추가 파일**: `tests/system_verification/embedding/test_p3_03_area_balance.py` (4건), `spec/2026-12-08/P3-03_Audit_Report.md`
+- **실행 결과**:
+  - `pytest tests/system_verification/embedding/test_p3_03_area_balance.py -v`: `4 passed in 0.88s`
+  - `pytest -q` (전체 스위트): `226 passed, 1 failed in 69.19s`
+  - `python -m compileall -q src tests`: `exit code 0`
+- **발견된 결함**:
+  - `tests/system_verification/embedding/test_p3_02_clipping.py::test_p3_02_cavity_host_block_excludes_cavity_from_internal_fracture`가 P3-03의 새 면적 수지 검사에서 `AREA_BALANCE_FAILED` (`'Shared-interface patch areas differ between adjacent blocks'`, `J_ABC/J_ABD/J_ACD/J_BCD`)로 실패함.
+
+## 2026-12-09 12:32 +0900 — P3-03 공유면 면적 허용치 결함 수정
+- **원인**: `_unique_patch_area`는 공유 인터페이스 양쪽의 패치 면적을 `degenerate_area_m2` 절대값으로만 비교했지만, 클리핑 검증은 같은 면적 비교에 위치 허용치를 반영한다.
+- **수정**: `_unique_patch_area`에 `position_tolerance`를 전달하고 `_clip_area_tolerance`를 재사용해 양쪽 면적을 비교한다. `_build_embedding_summary`의 `position_tolerance`는 기본값을 두어 기존 내부 호출 형태를 유지하며, 면적수지 계약(`area_tol`)은 바꾸지 않았다.
+- **갱신 문서**: `P3-03_Handoff.md`, `P3_ImplementationPlan.md`; 외부 감사 원본 `P3-03_Audit_Report.md`는 이력 보존을 위해 변경하지 않았다.
+- **검증**: `conda run -n dlo-cq python -m compileall -q src/rockblocks` 통과, `git diff --check` 통과.
+- **미실행/상태**: 테스트를 실행하지 않았고, 감사 보고서에는 양쪽 면적의 실제 차이도 없다. 수정 후 `SV-M01` 독립 재검증과 전체 회귀가 필요하며, 계속 실패하면 공동 셸 클리핑을 조사한다. P3-03 및 Gate E3는 아직 통과가 아니다.
+
+## 2026-12-09 — P3-03 재검증 (`SV-M01` 면적 3배 계상 원인 특정)
+- **실행 결과**: `26 passed, 1 failed in 2.46s`
+- **특정된 원인**: `embedding_summary.json` 실측 결과 `J_ABC/ABD/ACD` (`source_area=0.125`)의 `block_patch_area_sum_m2`가 `0.375` (`3배`)로 측정됨. 공동 호스트 블록(`SV-M01`)에서 `SHARED_INTERFACE` 패치가 한쪽 블록에 2회 중복 생성되어 `side_areas` 불일치(`0.125` vs `0.25`)가 발생함.
+
+## 2026-12-09 12:39 +0900 — P3-03 재검증 결함 수정
+- **원인 확정**: `_section_triangles`가 `J_ABC/J_ABD/J_ACD/J_BCD`의 공동 호스트 경계 루프를 strict 내부 또는 다중 루프에 잘못 계상했다. 재현에서 공동 호스트 블록은 각 면을 중복 반환했고 블록 단면 면적 합계가 실제 면적의 약 2배가 됐다.
+- **수정**: `_section_triangles`에서 정확한 경계 루프를 `BOUNDARY=0`으로 보존하고 cavity host의 내부 경계는 hole 분류와 별도의 boundary triangle로 처리했다. `_intersect_triangle_sets`에서는 동일 UV 기하 교집합을 중복 누적하지 않도록 한 번만 선택한다.
+- **집중 재현**: `J_ABC/J_ABD/J_ACD/J_BCD`는 양쪽 블록에서 각각 한 번의 면적을 반환했다(`0.125` 또는 `0.216506350946`). 전체 SV-M01 embedding 재현은 `OperationStatus.SUCCESS`, `area_balance_passed=True`였다.
+- **검증**: `conda run -n dlo-cq python -m compileall -q src/rockblocks` 통과, `git diff --check` 통과.
+- **미실행**: 테스트 스위트는 실행하지 않았다. 외부 독립 재검증에서 `SV-M01`과 전체 회귀를 다시 확인해야 한다.
+
+## 2026-12-09 — P3-03 최종 검증 통과
+- **실행 결과**:
+  - `pytest tests/unit/test_p3_01_shapes_and_capabilities.py tests/system_verification/embedding/test_p3_02_clipping.py tests/system_verification/embedding/test_p3_03_area_balance.py -v`: `27 passed in 2.72s`
+  - `pytest -q` (전체 스위트): `227 passed in 70.63s` (`SKIPPED` 0건)
+  - `python -m compileall -q src tests`: `exit code 0`
+- **판정**: **PASS** (`SV-M01` 공동 블록 공유 인터페이스 중복 계상 결함 해소 완료, P3-04 Gate E3 최종 확인 준비 완료)
+
+## 2026-12-09 12:53 +0900 — P3-04 Gate E3 최종 통합 검증 마감
+- **검증 대상**: P3 전체 절리 재배치 구현과 P0/P1/P2 회귀
+- **외부 검증 결과**:
+  - P3-01~P3-03 집중 검증: `27 passed`
+  - 전체 회귀 + 신규 테스트 스위트: `227 passed`
+  - `SKIPPED`: `0건`
+  - `python -m compileall -q src tests`: PASS
+- **판정**: **Gate E3 PASS**
+- **핸드오프**: `spec/2026-12-08/P3-04_Handoff.md`
+- **미실행**: 이 세션에서 테스트를 추가하거나 재실행하지 않았으며, 모든 테스트 판정은 외부 독립 검증 보고서를 기반으로 한다.
+
+## 2026-12-09 — P3-04 (Gate E3) 최종 검증 통과
+- **검증 대상**: `spec/2026-12-08/P3-04_Handoff.md`
+- **실행 결과**:
+  - `python -m compileall -q src tests`: **PASS** (`exit code 0`)
+  - `pytest -q`: **227 passed in 69.74s** (`SKIPPED` 0건, 실패 0건)
+- **추가 문서**: `spec/2026-12-08/P3-04_Gate_E3_Audit_Report.md`
+- **최종 판정**: **P3 (Gate E3) 완료 — PASS**
