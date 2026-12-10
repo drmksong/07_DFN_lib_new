@@ -74,6 +74,8 @@ def check_edge_reversals(
 
 def check_shell_closure(
     system: CandidateBlockSystem,
+    *,
+    allow_holes: bool = False,
 ) -> CheckResult:
     reversals = check_edge_reversals(system.arrangement.network)
     if reversals.status != CheckStatus.PASS:
@@ -158,7 +160,7 @@ def check_shell_closure(
                         ),
                     ),
                 )
-            if face.inner_loops and not context.config.requested_capabilities.faces_with_holes:
+            if face.inner_loops and not allow_holes:
                 return CheckResult(
                     check_id="topology.shell_closure",
                     status=CheckStatus.INDETERMINATE,
@@ -233,8 +235,13 @@ def check_shell_closure(
 
 def check_vertex_neighborhoods(
     system: CandidateBlockSystem,
+    *,
+    allow_holes: bool = False,
 ) -> CheckResult:
-    closure = check_shell_closure(system)
+    closure = check_shell_closure(
+        system,
+        allow_holes=allow_holes,
+    )
     if closure.status != CheckStatus.PASS:
         return CheckResult(
             check_id="topology.vertex_neighborhoods",

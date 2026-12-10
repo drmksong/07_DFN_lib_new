@@ -420,7 +420,10 @@ class InterfaceBuilder:
             resolved_source_ids = face.source.source_ids or surface_source_ids
 
             if len(face_uses) == 1:
-                if BoundaryRole.ORIGINAL_EXTERIOR not in surface_roles:
+                if (
+                    BoundaryRole.ORIGINAL_EXTERIOR not in surface_roles
+                    and BoundaryRole.EXCAVATION_FREE_FACE not in surface_roles
+                ):
                     return OperationResult.stop(
                         OperationStatus.FAILED,
                         diagnostics=(
@@ -430,12 +433,36 @@ class InterfaceBuilder:
                                 stage="topology.interfaces",
                                 message=(
                                     f"Single-sided face {face_id_int} lacks "
-                                    "ORIGINAL_EXTERIOR boundary role"
+                                    "ORIGINAL_EXTERIOR or "
+                                    "EXCAVATION_FREE_FACE boundary role"
+                                ),
+                            ),
+                        ),
+                    )
+                if (
+                    BoundaryRole.ORIGINAL_EXTERIOR in surface_roles
+                    and BoundaryRole.EXCAVATION_FREE_FACE in surface_roles
+                ):
+                    return OperationResult.stop(
+                        OperationStatus.UNCERTAIN,
+                        diagnostics=(
+                            Diagnostic(
+                                code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                                severity=Severity.WARNING,
+                                stage="topology.interfaces",
+                                message=(
+                                    f"Single-sided face {face_id_int} has "
+                                    "conflicting exterior and excavation-free roles"
                                 ),
                             ),
                         ),
                     )
                 block_id, _ = face_uses[0]
+                boundary_role = (
+                    BoundaryRole.EXCAVATION_FREE_FACE
+                    if BoundaryRole.EXCAVATION_FREE_FACE in surface_roles
+                    else BoundaryRole.ORIGINAL_EXTERIOR
+                )
                 interfaces.append(
                     SharedInterface(
                         face_id=FaceId(face_id_int),
@@ -447,7 +474,7 @@ class InterfaceBuilder:
                             block_id=None,
                             exterior_region_ref="exterior",
                         ),
-                        boundary_roles=frozenset((BoundaryRole.ORIGINAL_EXTERIOR,)),
+                        boundary_roles=frozenset((boundary_role,)),
                         source_ids=resolved_source_ids,
                     )
                 )
@@ -488,6 +515,21 @@ class InterfaceBuilder:
                                 severity=Severity.ERROR,
                                 stage="topology.interfaces",
                                 message="Original exterior boundary face cannot be shared between two blocks",
+                            ),
+                        ),
+                    )
+                if BoundaryRole.EXCAVATION_FREE_FACE in surface_roles:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INTERFACE_INCONSISTENCY",
+                                severity=Severity.ERROR,
+                                stage="topology.interfaces",
+                                message=(
+                                    "Excavation-free boundary face cannot be "
+                                    "shared between two blocks"
+                                ),
                             ),
                         ),
                     )

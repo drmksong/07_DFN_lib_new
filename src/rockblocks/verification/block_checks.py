@@ -342,8 +342,14 @@ def check_block_connectedness(
         )
 
     for prereq in (
-        check_shell_closure(system),
-        check_vertex_neighborhoods(system),
+        check_shell_closure(
+            system,
+            allow_holes=context.config.requested_capabilities.faces_with_holes,
+        ),
+        check_vertex_neighborhoods(
+            system,
+            allow_holes=context.config.requested_capabilities.faces_with_holes,
+        ),
         check_self_intersections(system, context, backend=backend),
     ):
         if prereq.status != CheckStatus.PASS:
@@ -556,7 +562,10 @@ def check_shell_orientation(
         )
 
     for prereq in (
-        check_shell_closure(system),
+        check_shell_closure(
+            system,
+            allow_holes=context.config.requested_capabilities.faces_with_holes,
+        ),
         check_self_intersections(system, context, backend=backend),
     ):
         if prereq.status != CheckStatus.PASS:

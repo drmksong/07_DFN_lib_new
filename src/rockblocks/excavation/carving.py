@@ -47,6 +47,7 @@ class ChunkFace:
     points: tuple[np.ndarray, ...]
     source_ids: tuple[SourceId, ...] = ()
     parent_object_refs: tuple[str, ...] = ()
+    inner_loops: tuple[tuple[np.ndarray, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +178,8 @@ def _shell_chunk(
             continue
         points = _face_points_global(system, face)
         if len(points) >= 3:
+            if face_use.orientation < 0:
+                points = tuple(reversed(points))
             chunk_faces.append(
                 ChunkFace(
                     points=points,
@@ -346,6 +349,67 @@ def _box_chunk(
             )
         )
     return PolyhedronChunk(faces=tuple(faces))
+
+
+def _canonical_axis_aligned_chunk(
+    chunk: PolyhedronChunk,
+    tolerance: float,
+) -> PolyhedronChunk | None:
+    """Rebuild an axis-aligned chunk as exactly six outward quad faces."""
+    points = _chunk_points(chunk)
+    bounds = _axis_aligned_box(points, tolerance)
+    if bounds is None:
+        return None
+    minimum, maximum = bounds
+    canonical = _box_chunk(minimum, maximum)
+
+    rebuilt: list[ChunkFace] = []
+    for canonical_face in canonical.faces:
+        canonical_points = _clean_polygon(
+            canonical_face.points,
+            tolerance,
+        )
+        if len(canonical_points) < 3:
+            continue
+        canonical_normal = _normal(canonical_points)
+        canonical_centroid = np.mean(canonical_points, axis=0)
+
+        source_ids: tuple[SourceId, ...] = ()
+        parent_object_refs: tuple[str, ...] = ()
+        for source_face in chunk.faces:
+            source_points = _clean_polygon(source_face.points, tolerance)
+            if len(source_points) < 3:
+                continue
+            source_normal = _normal(source_points)
+            if float(np.dot(source_normal, canonical_normal)) < 1.0 - 1e-8:
+                continue
+            source_centroid = np.mean(source_points, axis=0)
+            if (
+                abs(
+                    float(
+                        np.dot(
+                            canonical_centroid - source_centroid,
+                            canonical_normal,
+                        )
+                    )
+                )
+                > tolerance
+            ):
+                continue
+            source_ids = tuple(source_face.source_ids)
+            parent_object_refs = tuple(source_face.parent_object_refs)
+            break
+
+        rebuilt.append(
+            ChunkFace(
+                points=canonical_points,
+                source_ids=source_ids,
+                parent_object_refs=parent_object_refs,
+            )
+        )
+    if len(rebuilt) != 6:
+        return None
+    return PolyhedronChunk(faces=tuple(rebuilt))
 
 
 def _mark_free_box_faces(
@@ -773,9 +837,15 @@ def _box_difference(
     # General axis-aligned block difference: split the complement of the
     # excavation box into non-overlapping grid cells, then merge adjacent
     # residual cells into connected components.
-    x_edges = sorted(set((float(x0), float(ex0), float(ex1), float(x1))))
-    y_edges = sorted(set((float(y0), float(ey0), float(ey1), float(y1))))
-    z_edges = sorted(set((float(z0), float(ez0), float(ez1), float(z1))))
+    clamped_ex0 = min(max(ex0, x0), x1)
+    clamped_ex1 = min(max(ex1, x0), x1)
+    clamped_ey0 = min(max(ey0, y0), y1)
+    clamped_ey1 = min(max(ey1, y0), y1)
+    clamped_ez0 = min(max(ez0, z0), z1)
+    clamped_ez1 = min(max(ez1, z0), z1)
+    x_edges = sorted(set((float(x0), clamped_ex0, clamped_ex1, float(x1))))
+    y_edges = sorted(set((float(y0), clamped_ey0, clamped_ey1, float(y1))))
+    z_edges = sorted(set((float(z0), clamped_ez0, clamped_ez1, float(z1))))
     residual_cells: list[tuple[np.ndarray, np.ndarray]] = []
     for x_index in range(len(x_edges) - 1):
         for y_index in range(len(y_edges) - 1):
@@ -798,8 +868,30 @@ def _box_difference(
                 )
                 center = (minimum + maximum) / 2.0
                 if (
-                    np.all(center >= excavation_minimum - tolerance)
-                    and np.all(center <= excavation_maximum + tolerance)
+                    np.all(
+                        center
+                        >= np.array(
+                            (
+                                clamped_ex0,
+                                clamped_ey0,
+                                clamped_ez0,
+                            ),
+                            dtype=np.float64,
+                        )
+                        - tolerance
+                    )
+                    and np.all(
+                        center
+                        <= np.array(
+                            (
+                                clamped_ex1,
+                                clamped_ey1,
+                                clamped_ez1,
+                            ),
+                            dtype=np.float64,
+                        )
+                        + tolerance
+                    )
                 ):
                     continue
                 if np.prod(maximum - minimum) > tolerance:
@@ -846,16 +938,14 @@ def _box_difference(
 
     chunks: list[PolyhedronChunk] = []
     for component in components:
-        component_chunks = [
-            _box_chunk(residual_cells[index][0], residual_cells[index][1])
+        component_cells = tuple(
+            residual_cells[index]
             for index in component
-        ]
-        component_faces = [
-            face
-            for chunk in component_chunks
-            for face in chunk.faces
-        ]
-        merged = PolyhedronChunk(faces=tuple(component_faces))
+        )
+        merged = _exposed_axis_aligned_grid_chunk(
+            component_cells,
+            tolerance,
+        )
         chunks.append(
             _mark_free_box_faces(
                 merged,
@@ -1208,6 +1298,15 @@ def _through_tunnel_y_residual(
     if hole_result is None:
         return None
     _hole_center, hole_xz, y_range = hole_result
+    hole_xs = [float(point[0]) for point in hole_xz]
+    hole_zs = [float(point[1]) for point in hole_xz]
+    if (
+        min(hole_xs) <= float(block_minimum[0]) + tolerance
+        or max(hole_xs) >= float(block_maximum[0]) - tolerance
+        or min(hole_zs) <= float(block_minimum[2]) + tolerance
+        or max(hole_zs) >= float(block_maximum[2]) - tolerance
+    ):
+        return None
     outer_xz = np.asarray(
         (
             (float(block_minimum[0]), float(block_minimum[2])),
@@ -1218,13 +1317,57 @@ def _through_tunnel_y_residual(
         dtype=np.float64,
     )
     faces: list[ChunkFace] = []
+    excavation_points = _solid_points(excavation)
+    excavation_bounds = _aabb(excavation_points)
+    if excavation_bounds is None:
+        return None
+    excavation_y_minimum = float(excavation_bounds[0][1])
+    excavation_y_maximum = float(excavation_bounds[1][1])
 
     for y_value in (float(y_range[0]), float(y_range[1])):
-        triangles = triangulate_polygon_with_holes_2d(
-            outer_xz,
-            (hole_xz,),
-            area_tol=tolerance,
+        open_at_boundary = (
+            abs(y_value - excavation_y_minimum) <= tolerance
+            or abs(y_value - excavation_y_maximum) <= tolerance
         )
+        if open_at_boundary:
+            hole_xz_3d = tuple(
+                np.array((float(point[0]), y_value, float(point[1])), dtype=np.float64)
+                for point in hole_xz
+            )
+            outer_points = tuple(
+                np.array((float(point[0]), y_value, float(point[1])), dtype=np.float64)
+                for point in outer_xz
+            )
+            outer_normal = _normal(outer_points)
+            if (
+                abs(y_value - float(y_range[0])) <= tolerance
+                and float(outer_normal[1]) > 0.0
+            ) or (
+                abs(y_value - float(y_range[1])) <= tolerance
+                and float(outer_normal[1]) < 0.0
+            ):
+                outer_points = tuple(reversed(outer_points))
+            faces.append(
+                ChunkFace(
+                    points=outer_points,
+                    inner_loops=(hole_xz_3d,),
+                    source_ids=_copy_source(
+                        original_system,
+                        original_shell,
+                        outer_points,
+                        tolerance,
+                    ).source_ids,
+                    parent_object_refs=_copy_source(
+                        original_system,
+                        original_shell,
+                        outer_points,
+                        tolerance,
+                    ).parent_object_refs,
+                )
+            )
+            continue
+        else:
+            triangles = triangulate_polygon_2d(outer_xz)
         if triangles is None:
             return None
         for a, b, c in triangles:
@@ -1285,6 +1428,597 @@ def _through_tunnel_y_residual(
     return PolyhedronChunk(faces=tuple(faces))
 
 
+def _poly_area_2d(points: tuple[np.ndarray, ...] | list[np.ndarray]) -> float:
+    if len(points) < 3:
+        return 0.0
+    area = 0.0
+    for index, p1 in enumerate(points):
+        p2 = points[(index + 1) % len(points)]
+        area += float(p1[0] * p2[1] - p2[0] * p1[1])
+    return 0.5 * area
+
+
+def _ensure_ccw_2d(points: tuple[np.ndarray, ...]) -> tuple[np.ndarray, ...]:
+    if _poly_area_2d(points) < 0.0:
+        return tuple(reversed(points))
+    return points
+
+
+def _clean_polygon_2d(
+    points: list[np.ndarray] | tuple[np.ndarray, ...],
+    tolerance: float,
+) -> tuple[np.ndarray, ...]:
+    cleaned: list[np.ndarray] = []
+    for point in points:
+        arr = np.asarray(point, dtype=np.float64)
+        if not cleaned or float(np.linalg.norm(arr - cleaned[-1])) > tolerance:
+            cleaned.append(arr)
+    if len(cleaned) > 1 and float(np.linalg.norm(cleaned[0] - cleaned[-1])) <= tolerance:
+        cleaned.pop()
+    # Remove collinear vertices
+    if len(cleaned) >= 3:
+        simplified: list[np.ndarray] = []
+        n = len(cleaned)
+        for i in range(n):
+            prev_p = cleaned[(i - 1) % n]
+            curr_p = cleaned[i]
+            next_p = cleaned[(i + 1) % n]
+            v1 = curr_p - prev_p
+            v2 = next_p - curr_p
+            l1 = float(np.linalg.norm(v1))
+            l2 = float(np.linalg.norm(v2))
+            if l1 <= tolerance or l2 <= tolerance:
+                continue
+            cross = abs(float(v1[0] * v2[1] - v1[1] * v2[0]))
+            if cross / (l1 * l2) <= 1e-9:
+                continue
+            simplified.append(curr_p)
+        cleaned = simplified
+    if len(cleaned) < 3:
+        return ()
+    return tuple(cleaned)
+
+
+def _clip_convex_2d_by_line(
+    polygon: tuple[np.ndarray, ...],
+    a: np.ndarray,
+    b: np.ndarray,
+    *,
+    keep_left: bool,
+    tolerance: float,
+) -> tuple[np.ndarray, ...]:
+    if len(polygon) < 3:
+        return ()
+    direction = b - a
+    length = float(np.linalg.norm(direction))
+    if length <= tolerance:
+        return polygon if keep_left else ()
+    sign = 1.0 if keep_left else -1.0
+    scale_tol = tolerance * length
+
+    def _side(point: np.ndarray) -> float:
+        delta = point - a
+        return sign * float(direction[0] * delta[1] - direction[1] * delta[0])
+
+    output: list[np.ndarray] = []
+    n = len(polygon)
+    for i in range(n):
+        curr = polygon[i]
+        nxt = polygon[(i + 1) % n]
+        s_curr = _side(curr)
+        s_nxt = _side(nxt)
+        in_curr = s_curr >= -scale_tol
+        in_nxt = s_nxt >= -scale_tol
+        if in_curr and in_nxt:
+            output.append(nxt)
+        elif in_curr and not in_nxt:
+            denom = s_curr - s_nxt
+            if abs(denom) > 1e-18:
+                t = s_curr / denom
+                output.append(curr + t * (nxt - curr))
+        elif not in_curr and in_nxt:
+            denom = s_curr - s_nxt
+            if abs(denom) > 1e-18:
+                t = s_curr / denom
+                output.append(curr + t * (nxt - curr))
+            output.append(nxt)
+    return _clean_polygon_2d(output, tolerance)
+
+
+def _merge_2d_pieces(
+    pieces: list[tuple[np.ndarray, ...]],
+    tolerance: float,
+) -> list[tuple[np.ndarray, ...]]:
+    if not pieces:
+        return []
+    vertex_map: dict[tuple, np.ndarray] = {}
+    for poly in pieces:
+        for pt in poly:
+            key = (round(float(pt[0]) / tolerance), round(float(pt[1]) / tolerance))
+            vertex_map.setdefault(key, np.asarray(pt, dtype=np.float64))
+
+    def _key(pt: np.ndarray) -> tuple[int, int]:
+        return (round(float(pt[0]) / tolerance), round(float(pt[1]) / tolerance))
+
+    edge_counts: dict[tuple[tuple[int, int], tuple[int, int]], int] = {}
+    for poly in pieces:
+        n = len(poly)
+        for i in range(n):
+            start = poly[i]
+            end = poly[(i + 1) % n]
+            d = end - start
+            d2 = float(np.dot(d, d))
+            if d2 <= tolerance * tolerance:
+                continue
+            pts_on_edge: list[tuple[float, np.ndarray]] = [(0.0, start), (1.0, end)]
+            ptol = max(tolerance / math.sqrt(d2), 1e-12)
+            for v in vertex_map.values():
+                t = float(np.dot(v - start, d) / d2)
+                if t < -ptol or t > 1.0 + ptol:
+                    continue
+                t = min(1.0, max(0.0, t))
+                proj = start + t * d
+                if float(np.linalg.norm(v - proj)) <= tolerance:
+                    pts_on_edge.append((t, v))
+            ordered: list[np.ndarray] = []
+            for _, cand in sorted(pts_on_edge, key=lambda item: item[0]):
+                if not ordered or float(np.linalg.norm(cand - ordered[-1])) > tolerance:
+                    ordered.append(cand)
+            for j in range(len(ordered) - 1):
+                ks = _key(ordered[j])
+                ke = _key(ordered[j + 1])
+                if ks == ke:
+                    continue
+                rev = (ke, ks)
+                if edge_counts.get(rev, 0) > 0:
+                    edge_counts[rev] -= 1
+                    if edge_counts[rev] == 0:
+                        del edge_counts[rev]
+                else:
+                    edge_counts[(ks, ke)] = edge_counts.get((ks, ke), 0) + 1
+
+    if not edge_counts:
+        return []
+    adj: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for (ks, ke), count in edge_counts.items():
+        for _ in range(count):
+            adj.setdefault(ks, []).append(ke)
+
+    loops: list[tuple[np.ndarray, ...]] = []
+    while adj:
+        start_k = next(iter(adj))
+        curr_k = start_k
+        loop_pts: list[np.ndarray] = [vertex_map[curr_k]]
+        guard = 0
+        while guard < 10000:
+            guard += 1
+            nbrs = adj.get(curr_k)
+            if not nbrs:
+                break
+            nxt_k = nbrs.pop()
+            if not nbrs:
+                del adj[curr_k]
+            if nxt_k == start_k:
+                break
+            loop_pts.append(vertex_map[nxt_k])
+            curr_k = nxt_k
+        cleaned = _clean_polygon_2d(loop_pts, tolerance)
+        if len(cleaned) >= 3 and abs(_poly_area_2d(cleaned)) > tolerance * tolerance:
+            loops.append(cleaned)
+    return loops
+
+
+def _triangulate_2d_ccw(
+    polygon_ccw: tuple[np.ndarray, ...],
+    tolerance: float,
+) -> list[tuple[np.ndarray, ...]]:
+    if len(polygon_ccw) < 3:
+        return []
+    if len(polygon_ccw) == 3:
+        return [polygon_ccw]
+    tris = triangulate_polygon_2d(np.asarray(polygon_ccw, dtype=np.float64))
+    if tris is None:
+        return [polygon_ccw]
+    result: list[tuple[np.ndarray, ...]] = []
+    for tri in tris:
+        t_pts = tuple(np.asarray(p, dtype=np.float64) for p in tri)
+        if abs(_poly_area_2d(t_pts)) > tolerance * tolerance:
+            result.append(_ensure_ccw_2d(t_pts))
+    return result
+
+
+def _subtract_convex_2d(
+    subject_ccw: tuple[np.ndarray, ...],
+    clip_convex_ccw: tuple[np.ndarray, ...],
+    tolerance: float,
+) -> list[tuple[np.ndarray, ...]]:
+    s_arr = np.asarray(subject_ccw, dtype=np.float64)
+    c_arr = np.asarray(clip_convex_ccw, dtype=np.float64)
+    if (
+        np.max(s_arr[:, 0]) < np.min(c_arr[:, 0]) - tolerance
+        or np.min(s_arr[:, 0]) > np.max(c_arr[:, 0]) + tolerance
+        or np.max(s_arr[:, 1]) < np.min(c_arr[:, 1]) - tolerance
+        or np.min(s_arr[:, 1]) > np.max(c_arr[:, 1]) + tolerance
+    ):
+        return [subject_ccw]
+
+    tris = _triangulate_2d_ccw(subject_ccw, tolerance)
+    kept: list[tuple[np.ndarray, ...]] = []
+    m = len(clip_convex_ccw)
+    for tri in tris:
+        inside: tuple[np.ndarray, ...] = tri
+        for i in range(m):
+            a = clip_convex_ccw[i]
+            b = clip_convex_ccw[(i + 1) % m]
+            outside = _clip_convex_2d_by_line(
+                inside, a, b, keep_left=False, tolerance=tolerance
+            )
+            if len(outside) >= 3 and abs(_poly_area_2d(outside)) > tolerance * tolerance:
+                kept.append(_ensure_ccw_2d(outside))
+            inside = _clip_convex_2d_by_line(
+                inside, a, b, keep_left=True, tolerance=tolerance
+            )
+            if len(inside) < 3 or abs(_poly_area_2d(inside)) <= tolerance * tolerance:
+                inside = ()
+                break
+    return _merge_2d_pieces(kept, tolerance)
+
+
+def _intersect_2d_with_convex(
+    subject_ccw: tuple[np.ndarray, ...],
+    clip_convex_ccw: tuple[np.ndarray, ...],
+    tolerance: float,
+) -> list[tuple[np.ndarray, ...]]:
+    tris = _triangulate_2d_ccw(subject_ccw, tolerance)
+    kept: list[tuple[np.ndarray, ...]] = []
+    m = len(clip_convex_ccw)
+    for tri in tris:
+        inside: tuple[np.ndarray, ...] = tri
+        for i in range(m):
+            a = clip_convex_ccw[i]
+            b = clip_convex_ccw[(i + 1) % m]
+            inside = _clip_convex_2d_by_line(
+                inside, a, b, keep_left=True, tolerance=tolerance
+            )
+            if len(inside) < 3 or abs(_poly_area_2d(inside)) <= tolerance * tolerance:
+                inside = ()
+                break
+        if len(inside) >= 3 and abs(_poly_area_2d(inside)) > tolerance * tolerance:
+            kept.append(_ensure_ccw_2d(inside))
+    return _merge_2d_pieces(kept, tolerance)
+
+
+def _solid_plane_section_2d(
+    excavation: SourceSolid,
+    plane_origin: np.ndarray,
+    plane_normal: np.ndarray,
+    u: np.ndarray,
+    v: np.ndarray,
+    tolerance: float,
+) -> tuple[np.ndarray, ...] | None:
+    """Intersect convex excavation solid with plane(plane_origin, plane_normal)."""
+    for face in excavation.boundary_faces:
+        pts = _region_global_points(face.region)
+        if len(pts) < 3:
+            continue
+        if all(abs(float(np.dot(p - plane_origin, plane_normal))) <= tolerance for p in pts):
+            fn = _normal(pts)
+            if float(np.dot(fn, plane_normal)) < 0.0:
+                return None
+            proj = tuple(
+                np.array(
+                    (float(np.dot(p - plane_origin, u)), float(np.dot(p - plane_origin, v))),
+                    dtype=np.float64,
+                )
+                for p in pts
+            )
+            cleaned = _clean_polygon_2d(proj, tolerance)
+            if len(cleaned) >= 3 and abs(_poly_area_2d(cleaned)) > tolerance * tolerance:
+                return _ensure_ccw_2d(cleaned)
+            return None
+
+    hits_3d: list[np.ndarray] = []
+    for face in excavation.boundary_faces:
+        pts = _region_global_points(face.region)
+        n = len(pts)
+        if n < 3:
+            continue
+        dists = [float(np.dot(p - plane_origin, plane_normal)) for p in pts]
+        for i in range(n):
+            p1 = pts[i]
+            p2 = pts[(i + 1) % n]
+            d1 = dists[i]
+            d2 = dists[(i + 1) % n]
+            if abs(d1) <= tolerance:
+                hits_3d.append(p1)
+            if (d1 < -tolerance and d2 > tolerance) or (d1 > tolerance and d2 < -tolerance):
+                t = d1 / (d1 - d2)
+                hits_3d.append(p1 + t * (p2 - p1))
+    if len(hits_3d) < 3:
+        return None
+    hull_3d = _plane_polygon(hits_3d, plane_origin, plane_normal, tolerance)
+    if len(hull_3d) < 3:
+        return None
+    proj = tuple(
+        np.array(
+            (float(np.dot(p - plane_origin, u)), float(np.dot(p - plane_origin, v))),
+            dtype=np.float64,
+        )
+        for p in hull_3d
+    )
+    cleaned = _clean_polygon_2d(proj, tolerance)
+    if len(cleaned) < 3 or abs(_poly_area_2d(cleaned)) <= tolerance * tolerance:
+        return None
+    return _ensure_ccw_2d(cleaned)
+
+
+def _slice_chunk_by_plane_2d(
+    block_chunk: PolyhedronChunk,
+    plane_origin: np.ndarray,
+    plane_normal_outward_from_e: np.ndarray,
+    u: np.ndarray,
+    v: np.ndarray,
+    tolerance: float,
+) -> list[tuple[np.ndarray, ...]]:
+    """Compute 2D cross-section of block_chunk just inside E (d < 0) on plane."""
+    n_e = plane_normal_outward_from_e
+    n_rev = -n_e
+    segments: list[tuple[np.ndarray, np.ndarray]] = []
+    for face in block_chunk.faces:
+        pts = face.points
+        if len(pts) < 3:
+            continue
+        n_f = _normal(pts)
+        if abs(float(np.dot(n_f, n_e))) >= 1.0 - 1e-8:
+            continue
+        dir_3d = np.cross(n_f, n_e)
+        dir_norm = float(np.linalg.norm(dir_3d))
+        if dir_norm <= 1e-12:
+            continue
+        dir_3d = dir_3d / dir_norm
+        dists = [
+            0.0
+            if abs(float(np.dot(p - plane_origin, n_e))) <= tolerance
+            else float(np.dot(p - plane_origin, n_e))
+            for p in pts
+        ]
+        crossings: list[tuple[float, np.ndarray]] = []
+        n = len(pts)
+        for i in range(n):
+            p1 = pts[i]
+            p2 = pts[(i + 1) % n]
+            d1 = dists[i]
+            d2 = dists[(i + 1) % n]
+            if (d1 < 0.0 <= d2) or (d2 < 0.0 <= d1):
+                t = d1 / (d1 - d2)
+                pt = p1 + t * (p2 - p1)
+                t_coord = float(np.dot(pt - plane_origin, dir_3d))
+                crossings.append((t_coord, pt))
+        crossings.sort(key=lambda item: item[0])
+        # Tangent for CCW boundary under normal n_rev is cross(n_rev, n_f) = cross(n_f, n_e) = +dir_3d
+        for k in range(0, len(crossings) - 1, 2):
+            p_start = crossings[k][1]
+            p_end = crossings[k + 1][1]
+            s_2d = np.array(
+                (float(np.dot(p_start - plane_origin, u)), float(np.dot(p_start - plane_origin, v))),
+                dtype=np.float64,
+            )
+            e_2d = np.array(
+                (float(np.dot(p_end - plane_origin, u)), float(np.dot(p_end - plane_origin, v))),
+                dtype=np.float64,
+            )
+            if float(np.linalg.norm(e_2d - s_2d)) > tolerance:
+                segments.append((s_2d, e_2d))
+    if not segments:
+        return []
+
+    def _key(pt: np.ndarray) -> tuple[int, int]:
+        return (round(float(pt[0]) / tolerance), round(float(pt[1]) / tolerance))
+
+    vertex_map: dict[tuple[int, int], np.ndarray] = {}
+    adj: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for s_2d, e_2d in segments:
+        ks = _key(s_2d)
+        ke = _key(e_2d)
+        if ks == ke:
+            continue
+        vertex_map.setdefault(ks, s_2d)
+        vertex_map.setdefault(ke, e_2d)
+        adj.setdefault(ks, []).append(ke)
+
+    loops: list[tuple[np.ndarray, ...]] = []
+    while adj:
+        start_k = next(iter(adj))
+        curr_k = start_k
+        loop_pts: list[np.ndarray] = [vertex_map[curr_k]]
+        guard = 0
+        while guard < 10000:
+            guard += 1
+            nbrs = adj.get(curr_k)
+            if not nbrs:
+                break
+            nxt_k = nbrs.pop()
+            if not nbrs:
+                del adj[curr_k]
+            if nxt_k == start_k:
+                break
+            loop_pts.append(vertex_map[nxt_k])
+            curr_k = nxt_k
+        cleaned = _clean_polygon_2d(loop_pts, tolerance)
+        if len(cleaned) >= 3 and _poly_area_2d(cleaned) > tolerance * tolerance:
+            loops.append(cleaned)
+    return loops
+
+
+def _subtract_convex_solid_from_chunk(
+    block_chunk: PolyhedronChunk,
+    excavation: SourceSolid,
+    tolerance: float,
+) -> tuple[str, tuple[PolyhedronChunk, ...]]:
+    """Exact boundary boolean difference: block_chunk \\ convex excavation."""
+    result_faces: list[ChunkFace] = []
+
+    # 1. Existing faces of block_chunk minus E
+    for face in block_chunk.faces:
+        cleaned_3d = _clean_polygon(face.points, tolerance)
+        if len(cleaned_3d) < 3:
+            continue
+        face_normal = _normal(cleaned_3d)
+        basis = _face_plane_basis(cleaned_3d)
+        if basis is None:
+            continue
+        _, u, v = basis
+        origin = np.asarray(cleaned_3d[0], dtype=np.float64)
+        subj_2d = tuple(
+            np.array(
+                (float(np.dot(p - origin, u)), float(np.dot(p - origin, v))),
+                dtype=np.float64,
+            )
+            for p in cleaned_3d
+        )
+        subj_2d = _ensure_ccw_2d(subj_2d)
+        clip_2d = _solid_plane_section_2d(excavation, origin, face_normal, u, v, tolerance)
+        if clip_2d is None:
+            result_faces.append(
+                ChunkFace(
+                    points=cleaned_3d,
+                    inner_loops=face.inner_loops,
+                    source_ids=face.source_ids,
+                    parent_object_refs=face.parent_object_refs,
+                )
+            )
+            continue
+        pieces_2d = _subtract_convex_2d(subj_2d, clip_2d, tolerance)
+        for piece in pieces_2d:
+            area = _poly_area_2d(piece)
+            if area <= tolerance * tolerance:
+                continue
+            pts_3d = tuple(
+                origin + float(pt[0]) * u + float(pt[1]) * v
+                for pt in piece
+            )
+            # Ensure outward normal matches original face normal
+            if float(np.dot(_normal(pts_3d), face_normal)) < 0.0:
+                pts_3d = tuple(reversed(pts_3d))
+            result_faces.append(
+                ChunkFace(
+                    points=pts_3d,
+                    source_ids=face.source_ids,
+                    parent_object_refs=face.parent_object_refs,
+                )
+            )
+
+    # 2. Faces of E (with reversed normal) intersected with block_chunk
+    for g_face in excavation.boundary_faces:
+        g_pts = _clean_polygon(_region_global_points(g_face.region), tolerance)
+        if len(g_pts) < 3:
+            continue
+        g_normal = _normal(g_pts)
+        n_rev = -g_normal
+        basis = _face_plane_basis(tuple(reversed(g_pts)))
+        if basis is None:
+            continue
+        n_basis, u, v = basis
+        if float(np.dot(n_basis, n_rev)) < 0.0:
+            v = -v
+        origin = np.asarray(g_pts[0], dtype=np.float64)
+        g_2d = _ensure_ccw_2d(
+            tuple(
+                np.array(
+                    (float(np.dot(p - origin, u)), float(np.dot(p - origin, v))),
+                    dtype=np.float64,
+                )
+                for p in g_pts
+            )
+        )
+
+        # Remove coplanar portions where B already has a face on this plane
+        g_pieces = [g_2d]
+        for b_face in block_chunk.faces:
+            b_pts = b_face.points
+            if len(b_pts) < 3:
+                continue
+            if all(abs(float(np.dot(p - origin, g_normal))) <= tolerance for p in b_pts):
+                b_2d = _ensure_ccw_2d(
+                    tuple(
+                        np.array(
+                            (float(np.dot(p - origin, u)), float(np.dot(p - origin, v))),
+                            dtype=np.float64,
+                        )
+                        for p in b_pts
+                    )
+                )
+                next_pieces: list[tuple[np.ndarray, ...]] = []
+                for gp in g_pieces:
+                    next_pieces.extend(_subtract_convex_2d(gp, b_2d, tolerance))
+                g_pieces = next_pieces
+                if not g_pieces:
+                    break
+        if not g_pieces:
+            continue
+
+        slice_loops = _slice_chunk_by_plane_2d(
+            block_chunk, origin, g_normal, u, v, tolerance
+        )
+        if not slice_loops:
+            continue
+
+        for gp in g_pieces:
+            for sl in slice_loops:
+                intersections = _intersect_2d_with_convex(sl, gp, tolerance)
+                for inter in intersections:
+                    if abs(_poly_area_2d(inter)) <= tolerance * tolerance:
+                        continue
+                    pts_3d = tuple(
+                        origin + float(pt[0]) * u + float(pt[1]) * v
+                        for pt in inter
+                    )
+                    if float(np.dot(_normal(pts_3d), n_rev)) < 0.0:
+                        pts_3d = tuple(reversed(pts_3d))
+                    result_faces.append(
+                        ChunkFace(
+                            points=pts_3d,
+                            source_ids=(SourceId("EXCAVATION_FREE_FACE"),),
+                            parent_object_refs=("P4-02-excavation-free-face",),
+                        )
+                    )
+
+    if not result_faces:
+        return "removed", ()
+
+    # Group result_faces into connected components by shared vertex keys
+    parent = list(range(len(result_faces)))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    owner_by_vkey: dict[tuple, int] = {}
+    for idx, rf in enumerate(result_faces):
+        for pt in rf.points:
+            vk = _point_key(pt, tolerance)
+            prev = owner_by_vkey.get(vk)
+            if prev is None:
+                owner_by_vkey[vk] = idx
+            else:
+                _union(prev, idx)
+
+    comps: dict[int, list[ChunkFace]] = {}
+    for idx, rf in enumerate(result_faces):
+        comps.setdefault(_find(idx), []).append(rf)
+    chunks = tuple(PolyhedronChunk(faces=tuple(faces)) for faces in comps.values())
+    if len(chunks) > 1:
+        return "split", chunks
+    return "modified", chunks
+
+
 def _convex_difference(
     block_chunk: PolyhedronChunk,
     excavation: SourceSolid,
@@ -1342,22 +2076,7 @@ def _convex_difference(
     if outside_all and not excavation_vertex_inside:
         return "unchanged", (block_chunk,)
 
-    residual: list[PolyhedronChunk] = [block_chunk]
-    kept: list[PolyhedronChunk] = []
-    for origin, normal in _solid_planes(excavation):
-        next_residual: list[PolyhedronChunk] = []
-        for chunk in residual:
-            inside, outside = _clip_chunk(chunk, origin, normal, tolerance)
-            if outside is not None:
-                kept.append(outside)
-            if inside is not None:
-                next_residual.append(inside)
-        residual = next_residual
-    if kept:
-        return "split" if len(kept) > 1 else "modified", tuple(kept)
-    if residual:
-        return "modified", tuple(residual)
-    return "removed", ()
+    return _subtract_convex_solid_from_chunk(block_chunk, excavation, tolerance)
 
 
 def _point_dictionary(
@@ -1373,12 +2092,509 @@ def _point_dictionary(
     return points
 
 
+def _split_polygon_at_vertices(
+    points: tuple[np.ndarray, ...],
+    vertex_map: dict[tuple, np.ndarray],
+    tolerance: float,
+) -> tuple[np.ndarray, ...]:
+    """Split every polygon edge at all candidate vertices lying on that edge."""
+    if len(points) < 3:
+        return ()
+
+    split: list[np.ndarray] = []
+    for index, start in enumerate(points):
+        end = points[(index + 1) % len(points)]
+        direction = end - start
+        length_squared = float(np.dot(direction, direction))
+        if length_squared <= tolerance * tolerance:
+            continue
+
+        candidates: list[tuple[float, np.ndarray]] = [
+            (0.0, np.asarray(start, dtype=np.float64)),
+            (1.0, np.asarray(end, dtype=np.float64)),
+        ]
+        parameter_tolerance = max(tolerance / math.sqrt(length_squared), 1e-12)
+        for point in vertex_map.values():
+            parameter = float(
+                np.dot(point - start, direction) / length_squared
+            )
+            if parameter < -parameter_tolerance or parameter > 1.0 + parameter_tolerance:
+                continue
+            parameter = min(1.0, max(0.0, parameter))
+            projected = start + parameter * direction
+            if float(np.linalg.norm(point - projected)) <= tolerance:
+                candidates.append((parameter, np.asarray(point, dtype=np.float64)))
+
+        ordered: list[np.ndarray] = []
+        for _, candidate in sorted(candidates, key=lambda item: item[0]):
+            if not ordered or float(np.linalg.norm(candidate - ordered[-1])) > tolerance:
+                ordered.append(candidate)
+        split.extend(ordered[:-1])
+
+    cleaned: list[np.ndarray] = []
+    for point in split:
+        if not cleaned or float(np.linalg.norm(point - cleaned[-1])) > tolerance:
+            cleaned.append(point)
+    if len(cleaned) > 1 and float(np.linalg.norm(cleaned[0] - cleaned[-1])) <= tolerance:
+        cleaned.pop()
+    if len(cleaned) < 3:
+        return ()
+    return tuple(cleaned)
+
+
+def _canonical_polygon_key(
+    points: tuple[np.ndarray, ...],
+    tolerance: float,
+) -> tuple:
+    sequence = tuple(_point_key(point, tolerance) for point in points)
+    if not sequence:
+        return ()
+    reversed_sequence = tuple(reversed(sequence))
+    rotations = [
+        sequence[index:] + sequence[:index]
+        for index in range(len(sequence))
+    ]
+    rotations.extend(
+        reversed_sequence[index:] + reversed_sequence[:index]
+        for index in range(len(reversed_sequence))
+    )
+    return min(rotations)
+
+
+def _canonical_plane_normal(normal: np.ndarray) -> np.ndarray:
+    canonical = np.asarray(normal, dtype=np.float64)
+    for component in canonical:
+        if abs(float(component)) > 1e-12:
+            if float(component) < 0.0:
+                canonical = -canonical
+            break
+    return canonical
+
+
+def _face_plane_basis(
+    points: tuple[np.ndarray, ...],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    if len(points) < 3:
+        return None
+    normal = _normal(points)
+    if float(np.linalg.norm(normal)) <= 1e-15:
+        return None
+    normal = _canonical_plane_normal(normal)
+    axes = (
+        np.array((1.0, 0.0, 0.0), dtype=np.float64),
+        np.array((0.0, 1.0, 0.0), dtype=np.float64),
+        np.array((0.0, 0.0, 1.0), dtype=np.float64),
+    )
+    u = max(
+        (
+            axis - float(np.dot(axis, normal)) * normal
+            for axis in axes
+        ),
+        key=lambda axis: float(np.linalg.norm(axis)),
+    )
+    u_norm = float(np.linalg.norm(u))
+    if u_norm <= 1e-15:
+        return None
+    u /= u_norm
+    v = np.cross(normal, u)
+    v_norm = float(np.linalg.norm(v))
+    if v_norm <= 1e-15:
+        return None
+    v /= v_norm
+    return normal, u, v
+
+
+def _merge_coplanar_chunk_faces(
+    faces: tuple[ChunkFace, ...],
+    tolerance: float,
+) -> tuple[ChunkFace, ...]:
+    """Merge exact and coplanar face fragments into manifold polygon patches."""
+    groups: dict[tuple, list[tuple[tuple[np.ndarray, ...], ChunkFace]]] = {}
+    exact_counts: dict[
+        tuple,
+        int,
+    ] = {}
+
+    prepared: list[
+        tuple[
+            tuple[np.ndarray, ...],
+            ChunkFace,
+            tuple,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+        ]
+    ] = []
+
+    for face in faces:
+        cleaned = _clean_polygon(face.points, tolerance)
+        if len(cleaned) < 3:
+            continue
+        basis = _face_plane_basis(cleaned)
+        if basis is None:
+            continue
+        normal, u, v = basis
+        origin = np.asarray(cleaned[0], dtype=np.float64)
+        normal_key = tuple(
+            int(round(float(component) / max(tolerance, 1e-12)))
+            for component in normal
+        )
+        distance_key = int(
+            round(float(np.dot(origin, normal) / max(tolerance, 1e-12)))
+        )
+        source_key = tuple(str(source_id) for source_id in face.source_ids)
+        parent_key = tuple(face.parent_object_refs)
+        plane_key = (
+            normal_key,
+            distance_key,
+            source_key,
+            parent_key,
+        )
+        geometry_key = _canonical_polygon_key(cleaned, tolerance)
+        exact_key = (plane_key, geometry_key)
+        exact_counts[exact_key] = exact_counts.get(exact_key, 0) + 1
+        prepared.append((cleaned, face, plane_key, normal, u, v))
+
+    unique_prepared: list[
+        tuple[
+            tuple[np.ndarray, ...],
+            ChunkFace,
+            tuple,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+        ]
+    ] = []
+    for cleaned, face, plane_key, normal, u, v in prepared:
+        geometry_key = _canonical_polygon_key(cleaned, tolerance)
+        if exact_counts[(plane_key, geometry_key)] > 1:
+            continue
+        unique_prepared.append((cleaned, face, plane_key, normal, u, v))
+
+    for cleaned, face, plane_key, _, u, v in unique_prepared:
+        origin = np.asarray(cleaned[0], dtype=np.float64)
+        groups.setdefault(plane_key, []).append((cleaned, face))
+
+    merged: list[ChunkFace] = []
+    for plane_key, entries in groups.items():
+        first_points = entries[0][0]
+        basis = _face_plane_basis(first_points)
+        if basis is None:
+            continue
+        normal, u, v = basis
+        origin = np.asarray(first_points[0], dtype=np.float64)
+
+        vertices_2d: dict[tuple, np.ndarray] = {}
+        polygons_2d: list[tuple[np.ndarray, ...]] = []
+        for points, _ in entries:
+            projected = tuple(
+                np.array(
+                    (
+                        float(np.dot(point - origin, u)),
+                        float(np.dot(point - origin, v)),
+                    ),
+                    dtype=np.float64,
+                )
+                for point in points
+            )
+            polygons_2d.append(projected)
+            for point in projected:
+                vertices_2d[_point_key(point, tolerance)] = point
+
+        segment_occurrences: dict[tuple, int] = {}
+        segment_geometry: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
+        for polygon in polygons_2d:
+            polygon_segment_keys: set[tuple] = set()
+            split_edges: list[tuple[np.ndarray, np.ndarray]] = []
+            for index, start in enumerate(polygon):
+                end = polygon[(index + 1) % len(polygon)]
+                direction = end - start
+                length_squared = float(np.dot(direction, direction))
+                if length_squared <= tolerance * tolerance:
+                    continue
+
+                candidates: list[tuple[float, np.ndarray]] = [
+                    (0.0, start),
+                    (1.0, end),
+                ]
+                parameter_tolerance = max(tolerance / math.sqrt(length_squared), 1e-12)
+                for vertex in vertices_2d.values():
+                    parameter = float(
+                        np.dot(vertex - start, direction) / length_squared
+                    )
+                    if (
+                        parameter < -parameter_tolerance
+                        or parameter > 1.0 + parameter_tolerance
+                    ):
+                        continue
+                    parameter = min(1.0, max(0.0, parameter))
+                    projected = start + parameter * direction
+                    if float(np.linalg.norm(vertex - projected)) <= tolerance:
+                        candidates.append((parameter, vertex))
+
+                ordered: list[np.ndarray] = []
+                for _, candidate in sorted(candidates, key=lambda item: item[0]):
+                    if (
+                        not ordered
+                        or float(np.linalg.norm(candidate - ordered[-1])) > tolerance
+                    ):
+                        ordered.append(candidate)
+                for candidate_index in range(len(ordered) - 1):
+                    split_edges.append(
+                        (ordered[candidate_index], ordered[candidate_index + 1])
+                    )
+
+            for start, end in split_edges:
+                start_key = _point_key(start, tolerance)
+                end_key = _point_key(end, tolerance)
+                pair = tuple(sorted((start_key, end_key)))
+                polygon_segment_keys.add(pair)
+                segment_geometry[pair] = (
+                    np.asarray(start, dtype=np.float64),
+                    np.asarray(end, dtype=np.float64),
+                )
+            for pair in polygon_segment_keys:
+                segment_occurrences[pair] = segment_occurrences.get(pair, 0) + 1
+
+        boundary_edges = [
+            pair
+            for pair, count in segment_occurrences.items()
+            if count == 1
+        ]
+        if not boundary_edges:
+            continue
+
+        point_by_key = dict(vertices_2d)
+        adjacency: dict[tuple, list[tuple]] = {}
+        for pair in boundary_edges:
+            start_key, end_key = pair
+            adjacency.setdefault(start_key, []).append(end_key)
+            adjacency.setdefault(end_key, []).append(start_key)
+
+        used_edges: set[tuple] = set()
+        loops_2d: list[list[np.ndarray]] = []
+        for start_pair in sorted(boundary_edges):
+            if start_pair in used_edges:
+                continue
+            start_key, first_neighbor = start_pair
+            used_edges.add(start_pair)
+            loop_keys = [start_key]
+            current_key = first_neighbor
+
+            for _ in range(len(boundary_edges) + 1):
+                loop_keys.append(current_key)
+                if current_key == start_key:
+                    break
+                next_pairs = [
+                    tuple(sorted((current_key, neighbor)))
+                    for neighbor in adjacency.get(current_key, ())
+                ]
+                next_pair = next(
+                    (
+                        pair
+                        for pair in next_pairs
+                        if pair not in used_edges
+                    ),
+                    None,
+                )
+                if next_pair is None:
+                    break
+                used_edges.add(next_pair)
+                first, second = next_pair
+                current_key = second if current_key == first else first
+
+            if len(loop_keys) >= 4:
+                if loop_keys[-1] == start_key:
+                    loop_keys.pop()
+                loop_2d = [
+                    point_by_key[key]
+                    for key in loop_keys
+                    if key in point_by_key
+                ]
+                if len(loop_2d) >= 3:
+                    loops_2d.append(loop_2d)
+
+        first_face = entries[0][1]
+        source_ids = tuple(first_face.source_ids)
+        parent_object_refs = tuple(first_face.parent_object_refs)
+        for loop_2d in loops_2d:
+            loop_xyz = tuple(
+                origin + u * float(point[0]) + v * float(point[1])
+                for point in loop_2d
+            )
+            cleaned_loop = _clean_polygon(loop_xyz, tolerance)
+            if len(cleaned_loop) < 3:
+                continue
+            loop_normal = _normal(cleaned_loop)
+            if float(np.dot(loop_normal, normal)) < 0.0:
+                cleaned_loop = tuple(reversed(cleaned_loop))
+            merged.append(
+                ChunkFace(
+                    points=cleaned_loop,
+                    source_ids=source_ids,
+                    parent_object_refs=parent_object_refs,
+                )
+            )
+
+    if not merged:
+        return ()
+    return tuple(merged)
+
+
+def _exposed_axis_aligned_grid_chunk(
+    residual_cells: tuple[tuple[np.ndarray, np.ndarray], ...],
+    tolerance: float,
+) -> PolyhedronChunk:
+    """Build boundary faces only for a union of axis-aligned residual cells."""
+    faces: list[ChunkFace] = []
+
+    def has_neighbor(
+        index: int,
+        axis: int,
+        positive: bool,
+    ) -> bool:
+        c_min, c_max = residual_cells[index]
+        for candidate_index, (d_min, d_max) in enumerate(residual_cells):
+            if candidate_index == index:
+                continue
+            if positive:
+                if float(c_max[axis]) < float(d_min[axis]) - tolerance:
+                    continue
+                if abs(float(c_max[axis]) - float(d_min[axis])) > tolerance:
+                    continue
+            else:
+                if float(d_max[axis]) < float(c_min[axis]) - tolerance:
+                    continue
+                if abs(float(d_max[axis]) - float(c_min[axis])) > tolerance:
+                    continue
+            overlap = True
+            for other_axis in range(3):
+                if other_axis == axis:
+                    continue
+                if (
+                    float(c_max[other_axis])
+                    <= float(d_min[other_axis]) + tolerance
+                    or float(d_max[other_axis])
+                    <= float(c_min[other_axis]) + tolerance
+                ):
+                    overlap = False
+                    break
+            if overlap:
+                return True
+        return False
+
+    for index, (minimum, maximum) in enumerate(residual_cells):
+        x0, y0, z0 = (
+            float(minimum[0]),
+            float(minimum[1]),
+            float(minimum[2]),
+        )
+        x1, y1, z1 = (
+            float(maximum[0]),
+            float(maximum[1]),
+            float(maximum[2]),
+        )
+
+        rectangles = (
+            (
+                0,
+                False,
+                (
+                    np.array((x0, y0, z0), dtype=np.float64),
+                    np.array((x0, y1, z0), dtype=np.float64),
+                    np.array((x0, y1, z1), dtype=np.float64),
+                    np.array((x0, y0, z1), dtype=np.float64),
+                ),
+            ),
+            (
+                0,
+                True,
+                (
+                    np.array((x1, y0, z0), dtype=np.float64),
+                    np.array((x1, y0, z1), dtype=np.float64),
+                    np.array((x1, y1, z1), dtype=np.float64),
+                    np.array((x1, y1, z0), dtype=np.float64),
+                ),
+            ),
+            (
+                1,
+                False,
+                (
+                    np.array((x0, y0, z0), dtype=np.float64),
+                    np.array((x1, y0, z0), dtype=np.float64),
+                    np.array((x1, y0, z1), dtype=np.float64),
+                    np.array((x0, y0, z1), dtype=np.float64),
+                ),
+            ),
+            (
+                1,
+                True,
+                (
+                    np.array((x0, y1, z0), dtype=np.float64),
+                    np.array((x0, y1, z1), dtype=np.float64),
+                    np.array((x1, y1, z1), dtype=np.float64),
+                    np.array((x1, y1, z0), dtype=np.float64),
+                ),
+            ),
+            (
+                2,
+                False,
+                (
+                    np.array((x0, y0, z0), dtype=np.float64),
+                    np.array((x0, y1, z0), dtype=np.float64),
+                    np.array((x1, y1, z0), dtype=np.float64),
+                    np.array((x1, y0, z0), dtype=np.float64),
+                ),
+            ),
+            (
+                2,
+                True,
+                (
+                    np.array((x0, y0, z1), dtype=np.float64),
+                    np.array((x1, y0, z1), dtype=np.float64),
+                    np.array((x1, y1, z1), dtype=np.float64),
+                    np.array((x0, y1, z1), dtype=np.float64),
+                ),
+            ),
+        )
+
+        for axis, positive, points in rectangles:
+            if has_neighbor(index, axis, positive):
+                continue
+            cleaned = _clean_polygon(points, tolerance)
+            if len(cleaned) < 3:
+                continue
+            normal = _normal(cleaned)
+            centroid = np.mean(cleaned, axis=0)
+            block_centroid = (
+                minimum + maximum
+            ) * 0.5
+            if float(np.dot(normal, centroid - block_centroid)) < 0.0:
+                cleaned = tuple(reversed(cleaned))
+            faces.append(
+                ChunkFace(
+                    points=cleaned,
+                )
+            )
+
+    unique_faces: dict[tuple, ChunkFace] = {}
+    for face in faces:
+        key = _canonical_polygon_key(_clean_polygon(face.points, tolerance), tolerance)
+        unique_faces.setdefault(key, face)
+    if not unique_faces:
+        return PolyhedronChunk(faces=())
+    return PolyhedronChunk(
+        faces=tuple(unique_faces.values()),
+    )
+
+
 def _build_candidate_system(
     outer_groups: tuple[tuple[PolyhedronChunk, ...], ...],
     cavities_by_group: tuple[tuple[PolyhedronChunk, ...], ...],
     *,
     model_revision: str,
     tolerance: float,
+    initial_surface_id: int = 1000,
 ) -> CandidateBlockSystem:
     all_chunks = tuple(
         chunk
@@ -1399,11 +2615,17 @@ def _build_candidate_system(
         vertex_id_by_key[key]: np.asarray(point_map[key], dtype=np.float64)
         for key in point_keys
     }
+    vertex_by_id_inv = {
+        key: vertex_id
+        for key, vertex_id in vertex_id_by_key.items()
+    }
 
     edge_pair_to_ids: dict[tuple[tuple, tuple], tuple[EdgeId, EdgeId]] = {}
     directed_edges: list[DirectedEdge] = []
     faces: list[FacePatch] = []
-    source_surface_counter = 1000
+    source_surface_counter = initial_surface_id
+    face_id_by_geometry_key: dict[tuple, FaceId] = {}
+    face_normal_by_geometry_key: dict[tuple, np.ndarray] = {}
     incident_surface_ids: dict[VertexId, set[SurfaceId]] = {
         vertex_id: set()
         for vertex_id in vertex_by_id
@@ -1418,13 +2640,50 @@ def _build_candidate_system(
         chunk_centroid = _chunk_centroid(chunk)
         shell_face_ids: list[FaceId] = []
         shell_face_uses: list[FaceUse] = []
+        seen_face_keys: set[tuple] = set()
+        canonical_chunk = _canonical_axis_aligned_chunk(
+            chunk,
+            tolerance,
+        )
+        merged_faces = (
+            canonical_chunk.faces
+            if canonical_chunk is not None
+            else tuple(chunk.faces)
+        )
 
-        for face in chunk.faces:
+        for face in merged_faces:
             cleaned = _clean_polygon(
                 face.points,
                 tolerance,
             )
             if len(cleaned) < 3:
+                continue
+            cleaned = _split_polygon_at_vertices(
+                cleaned,
+                point_map,
+                tolerance,
+            )
+            if len(cleaned) < 3:
+                continue
+            face_key = _canonical_polygon_key(cleaned, tolerance)
+            if face_key in seen_face_keys:
+                continue
+            seen_face_keys.add(face_key)
+            cleaned_normal = _normal(cleaned)
+            existing_face_id = face_id_by_geometry_key.get(face_key)
+            if existing_face_id is not None:
+                stored_normal = face_normal_by_geometry_key[face_key]
+                face_orientation = (
+                    -1 if float(np.dot(stored_normal, cleaned_normal)) < 0.0 else 1
+                )
+                shell_face_ids.append(existing_face_id)
+                shell_face_uses.append(
+                    FaceUse(
+                        face_use_id=FaceUseId(len(shell_face_uses)),
+                        face_id=existing_face_id,
+                        orientation=face_orientation,
+                    )
+                )
                 continue
             if orient_outward_for_cavity:
                 face_normal = _normal(cleaned)
@@ -1487,7 +2746,82 @@ def _build_candidate_system(
                 else:
                     loop_edge_ids.append(reverse_id)
 
+            inner_loop_edges: list[EdgeLoop] = []
+            for inner_loop in getattr(face, "inner_loops", ()):
+                inner_points = _clean_polygon(
+                    inner_loop,
+                    tolerance,
+                )
+                if len(inner_points) < 3:
+                    continue
+                inner_points = _split_polygon_at_vertices(
+                    inner_points,
+                    point_map,
+                    tolerance,
+                )
+                if len(inner_points) < 3:
+                    continue
+                inner_vertex_ids: list[VertexId] = []
+                for point in inner_points:
+                    key = _point_key(point, tolerance)
+                    vertex_id = vertex_by_id_inv.get(key)
+                    if vertex_id is None:
+                        continue
+                    inner_vertex_ids.append(vertex_id)
+                if len(inner_vertex_ids) < 3:
+                    continue
+
+                inner_edge_ids: list[EdgeId] = []
+                for index, start_vertex_id in enumerate(inner_vertex_ids):
+                    end_vertex_id = inner_vertex_ids[(index + 1) % len(inner_vertex_ids)]
+                    start_key = _point_key(vertex_by_id[start_vertex_id], tolerance)
+                    end_key = _point_key(vertex_by_id[end_vertex_id], tolerance)
+                    pair = (
+                        min(start_key, end_key),
+                        max(start_key, end_key),
+                    )
+                    edge_ids = edge_pair_to_ids.get(pair)
+                    if edge_ids is None:
+                        forward_id = EdgeId(2 * len(directed_edges) // 2)
+                        reverse_id = EdgeId(forward_id + 1)
+                        forward = DirectedEdge(
+                            edge_id=forward_id,
+                            start_vertex_id=start_vertex_id,
+                            end_vertex_id=end_vertex_id,
+                            reverse_edge_id=reverse_id,
+                            incident_surface_ids=(support_surface,),
+                        )
+                        reverse = DirectedEdge(
+                            edge_id=reverse_id,
+                            start_vertex_id=end_vertex_id,
+                            end_vertex_id=start_vertex_id,
+                            reverse_edge_id=forward_id,
+                            incident_surface_ids=(support_surface,),
+                        )
+                        directed_edges.extend((forward, reverse))
+                        edge_ids = (forward_id, reverse_id)
+                        edge_pair_to_ids[pair] = edge_ids
+
+                    forward_id, reverse_id = edge_ids
+                    forward_edge = next(
+                        edge
+                        for edge in directed_edges
+                        if edge.edge_id == forward_id
+                    )
+                    if (
+                        int(forward_edge.start_vertex_id) == int(start_vertex_id)
+                        and int(forward_edge.end_vertex_id) == int(end_vertex_id)
+                    ):
+                        inner_edge_ids.append(forward_id)
+                    else:
+                        inner_edge_ids.append(reverse_id)
+                inner_loop_edges.append(
+                    EdgeLoop(edge_ids=tuple(inner_edge_ids))
+                )
+
             face_id = FaceId(len(faces))
+            face_id_by_geometry_key[face_key] = face_id
+            face_normal_by_geometry_key[face_key] = cleaned_normal
             source_ids = tuple(face.source_ids)
             source = SourceReference(
                 source_ids=source_ids,
@@ -1498,7 +2832,7 @@ def _build_candidate_system(
                     face_id=face_id,
                     support_surface_ids=(support_surface,),
                     outer_loop=EdgeLoop(edge_ids=tuple(loop_edge_ids)),
-                    inner_loops=(),
+                    inner_loops=tuple(inner_loop_edges),
                     source=source,
                 )
             )
@@ -1817,6 +3151,53 @@ def carve_candidate_system(
             float(block_maximum[1]),
         )
         if hole_profile is not None:
+            _hole_center, hole_xz, _y_range = hole_profile
+            hole_xs = [float(point[0]) for point in hole_xz]
+            hole_zs = [float(point[1]) for point in hole_xz]
+            if (
+                min(hole_xs) <= float(block_minimum[0]) + tolerance
+                or max(hole_xs) >= float(block_maximum[0]) - tolerance
+                or min(hole_zs) <= float(block_minimum[2]) + tolerance
+                or max(hole_zs) >= float(block_maximum[2]) - tolerance
+            ):
+                hole_profile = None
+        if hole_profile is not None:
+            excavation_points = _solid_points(excavation)
+            excavation_bounds = _aabb(excavation_points)
+            opens_at_y_boundary = False
+            if excavation_bounds is not None:
+                excavation_y_minimum = float(excavation_bounds[0][1])
+                excavation_y_maximum = float(excavation_bounds[1][1])
+                opens_at_y_boundary = (
+                    abs(excavation_y_minimum - float(block_minimum[1])) <= tolerance
+                    or abs(excavation_y_maximum - float(block_maximum[1])) <= tolerance
+                )
+            if opens_at_y_boundary:
+                open_residual = _through_tunnel_y_residual(
+                    outer_chunk,
+                    block_minimum,
+                    block_maximum,
+                    excavation,
+                    original,
+                    outer_shell,
+                    tolerance,
+                )
+                if open_residual is None:
+                    outer_groups.append((outer_chunk,))
+                    cavities_by_group.append(())
+                else:
+                    outer_groups.append((open_residual,))
+                    cavities_by_group.append(())
+                pending_lineage.append(
+                    (
+                        block.block_id,
+                        "modified",
+                        next_block_id,
+                        next_block_id + 1,
+                    )
+                )
+                next_block_id += 1
+                continue
             clipped_cavity = _clip_polyhedron_to_box(
                 _solid_chunk(excavation),
                 block_minimum,
@@ -1903,11 +3284,20 @@ def carve_candidate_system(
         )
 
     model_revision = f"{original.model_revision}:excavation:{stage_id}"
+    next_surface_id = max(
+        (
+            int(surface_id)
+            for face in original.arrangement.faces
+            for surface_id in face.support_surface_ids
+        ),
+        default=999,
+    ) + 1
     residual_system = _build_candidate_system(
         tuple(outer_groups),
         tuple(cavities_by_group),
         model_revision=model_revision,
         tolerance=tolerance,
+        initial_surface_id=max(1000, next_surface_id),
     )
     lineage = tuple(
         BlockLineageEntry(

@@ -12,6 +12,7 @@ from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import CheckStatus, OperationStatus, Severity
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.source import SourceModel
+from rockblocks.domain.source import SourceSolid
 from rockblocks.domain.verification import (
     CheckResult,
     VerificationProfile,
@@ -110,6 +111,8 @@ class VerificationService:
         *,
         source_model: SourceModel | None = None,
         input_check_result: CheckResult | None = None,
+        pre_excavation_system: CandidateBlockSystem | None = None,
+        excavation_solid: SourceSolid | None = None,
     ) -> VerificationReport:
         checks: list[CheckResult] = []
         executed_results: dict[str, CheckResult] = {}
@@ -148,9 +151,13 @@ class VerificationService:
             "topology.edge_reversals": lambda: check_edge_reversals(
                 system.arrangement.network
             ),
-            "topology.shell_closure": lambda: check_shell_closure(system),
+            "topology.shell_closure": lambda: check_shell_closure(
+                system,
+                allow_holes=context.config.requested_capabilities.faces_with_holes,
+            ),
             "topology.vertex_neighborhoods": lambda: check_vertex_neighborhoods(
-                system
+                system,
+                allow_holes=context.config.requested_capabilities.faces_with_holes,
             ),
             "block.volumes": lambda: check_block_volumes(
                 system, context, backend=self.backend
@@ -168,10 +175,20 @@ class VerificationService:
                 system, context, backend=self.backend
             ),
             "system.coverage": lambda: check_coverage(
-                system, working, context, backend=self.backend
+                system,
+                working,
+                context,
+                backend=self.backend,
+                pre_excavation_system=pre_excavation_system,
+                excavation_solid=excavation_solid,
             ),
             "system.volume_balance": lambda: check_volume_balance(
-                system, working, context, backend=self.backend
+                system,
+                working,
+                context,
+                backend=self.backend,
+                pre_excavation_system=pre_excavation_system,
+                excavation_solid=excavation_solid,
             ),
             "system.interface_consistency": lambda: check_interface_consistency(
                 system, interfaces, working, context

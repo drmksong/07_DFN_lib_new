@@ -514,7 +514,18 @@ class FractureEmbeddingService:
                     is_joint_interface = (
                         BoundaryRole.JOINT_INTERFACE in interface.boundary_roles
                     )
-                    if is_original_exterior and is_joint_interface:
+                    is_excavation_free = (
+                        BoundaryRole.EXCAVATION_FREE_FACE
+                        in interface.boundary_roles
+                    )
+                    role_count = sum(
+                        (
+                            is_original_exterior,
+                            is_joint_interface,
+                            is_excavation_free,
+                        )
+                    )
+                    if role_count > 1:
                         return OperationResult.stop(
                             OperationStatus.UNCERTAIN,
                             diagnostics=(
@@ -524,13 +535,13 @@ class FractureEmbeddingService:
                                     stage="fracture_embedding.service",
                                     message=(
                                         "A block face has conflicting exterior and "
-                                        "joint-interface roles"
+                                        "joint-interface or excavation-free roles"
                                     ),
                                     source_ids=(joint.source_id,),
                                 ),
                             ),
                         )
-                    if is_original_exterior:
+                    if is_original_exterior or is_excavation_free:
                         role = FracturePatchRole.EXPOSED
                         interface_face_id = None
                     elif is_joint_interface:

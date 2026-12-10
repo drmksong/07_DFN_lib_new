@@ -3,9 +3,11 @@
 from dataclasses import dataclass
 import math
 
-from rockblocks.domain.blocks import CandidateBlockSystem
+from rockblocks.domain.blocks import CandidateBlockSystem, ValidatedBlockSystem
+from rockblocks.domain.embedding import FractureEmbeddingResult
 from rockblocks.domain.ids import BlockId
 from rockblocks.domain.source import SourceSolid
+from rockblocks.domain.working import WorkingModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,3 +50,43 @@ class BlockLineageEntry:
 class ExcavationCandidateResult:
     candidate_system: CandidateBlockSystem
     lineage: tuple[BlockLineageEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ExcavationValidationResult:
+    candidate_result: ExcavationCandidateResult
+    validated_system: ValidatedBlockSystem
+    working_model: WorkingModel
+    embedding: FractureEmbeddingResult | None = None
+
+    @property
+    def candidate(self) -> ExcavationCandidateResult:
+        return self.candidate_result
+
+    @property
+    def lineage(self) -> tuple[BlockLineageEntry, ...]:
+        return self.candidate_result.lineage
+
+
+@dataclass(frozen=True, slots=True)
+class ExcavationSequenceResult:
+    steps: tuple[ExcavationValidationResult, ...]
+
+    @property
+    def final_validated_system(self) -> ValidatedBlockSystem:
+        if not self.steps:
+            raise ValueError("Excavation sequence contains no steps")
+        return self.steps[-1].validated_system
+
+    @property
+    def validated_system(self) -> ValidatedBlockSystem:
+        return self.final_validated_system
+
+    def __len__(self) -> int:
+        return len(self.steps)
+
+    def __iter__(self):
+        return iter(self.steps)
+
+    def __getitem__(self, index):
+        return self.steps[index]

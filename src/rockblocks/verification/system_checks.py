@@ -11,6 +11,7 @@ from rockblocks.domain.blocks import CandidateBlockSystem, SharedInterface, Shel
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import BoundaryRole, CheckStatus, OperationStatus, Severity
 from rockblocks.domain.geometry import PolygonRegion
+from rockblocks.domain.source import SourceSolid
 from rockblocks.domain.topology import FacePatch
 from rockblocks.domain.verification import CheckResult
 from rockblocks.domain.working import CuttingSurface, WorkingModel
@@ -451,6 +452,20 @@ def _extract_boundary_and_cut_planes(
                 ),
             ),
         )
+    has_excavation_free_faces = any(
+        BoundaryRole.EXCAVATION_FREE_FACE in surface.boundary_roles
+        for surface in working.surfaces
+    )
+    valid_boundary_centroids = [
+        centroid
+        for centroid in boundary_centroids
+        if centroid is not None
+    ]
+    boundary_region_centroid = (
+        np.mean(np.vstack(valid_boundary_centroids), axis=0)
+        if valid_boundary_centroids
+        else None
+    )
 
     boundary_planes: list[tuple[np.ndarray, np.ndarray]] = []
     cut_planes: list[tuple[np.ndarray, np.ndarray]] = []
@@ -463,6 +478,27 @@ def _extract_boundary_and_cut_planes(
         origin = surface.region.frame.origin_xyz
         if BoundaryRole.ORIGINAL_EXTERIOR in surface.boundary_roles:
             support_centroid = boundary_centroids[b_idx]
+            if has_excavation_free_faces and boundary_region_centroid is not None:
+                normal = np.asarray(normal, dtype=np.float64)
+                if (
+                    float(
+                        np.dot(
+                            normal,
+                            np.asarray(support_centroid, dtype=np.float64)
+                            - boundary_region_centroid,
+                        )
+                    )
+                    < 0.0
+                ):
+                    normal = -normal
+                boundary_planes.append(
+                    (
+                        normal / float(np.linalg.norm(normal)),
+                        support_centroid,
+                    )
+                )
+                b_idx += 1
+                continue
             relative_directions = tuple(
                 float(np.dot(normal, other_centroid - support_centroid))
                 for candidate_index, other_centroid in enumerate(boundary_centroids)
@@ -1384,12 +1420,76 @@ def check_interior_overlaps(
     )
 
 
+def _point_strictly_inside_solid(
+    point: np.ndarray,
+    solid: SourceSolid,
+    tolerance_m: float,
+) -> bool:
+    face_points: list[np.ndarray] = []
+    plane_terms: list[
+        tuple[np.ndarray, np.ndarray, np.ndarray]
+    ] = []
+    for face in solid.boundary_faces:
+        if not isinstance(face.region, PolygonRegion):
+            return True
+        origin = np.asarray(face.region.frame.origin_xyz, dtype=np.float64)
+        basis = np.asarray(face.region.frame.basis_xyz, dtype=np.float64)
+        outer = np.asarray(face.region.outer_loop_uv, dtype=np.float64)
+        points = outer @ basis[:, :2].T + origin
+        if len(points) < 3:
+            return True
+        face_points.extend(points)
+        normal = np.sum(
+            np.cross(points, np.roll(points, -1, axis=0)),
+            axis=0,
+        )
+        normal_norm = float(np.linalg.norm(normal))
+        if normal_norm <= tolerance_m:
+            return True
+        plane_terms.append(
+            (
+                points[0],
+                normal / normal_norm,
+                np.mean(points, axis=0),
+            )
+        )
+
+    if not face_points:
+        return True
+    solid_centroid = np.mean(
+        np.vstack(face_points),
+        axis=0,
+    )
+
+    distances: list[float] = []
+    for plane_origin, normal, face_centroid in plane_terms:
+        if (
+            float(
+                np.dot(
+                    normal,
+                    face_centroid - solid_centroid,
+                )
+            )
+            < 0.0
+        ):
+            normal = -normal
+        else:
+            normal = normal
+        distances.append(
+            float(np.dot(normal, point - plane_origin))
+        )
+
+    return all(distance < -tolerance_m for distance in distances)
+
+
 def check_coverage(
     system: CandidateBlockSystem,
     working: WorkingModel,
     context: RunContext,
     *,
     backend: GeometryBackend,
+    pre_excavation_system: CandidateBlockSystem | None = None,
+    excavation_solid: SourceSolid | None = None,
 ) -> CheckResult:
     if context.cancellation.is_cancelled:
         return _result(
@@ -1418,6 +1518,71 @@ def check_coverage(
                     message="Candidate and working revisions differ",
                 ),
             ),
+        )
+
+    if pre_excavation_system is not None and excavation_solid is not None:
+        pos_tol = context.config.tolerances.position_residual_m
+        boundary_planes, _cut_planes, _joint_surfaces, boundary_failure = (
+            _extract_boundary_and_cut_planes(working, context)
+        )
+        if boundary_failure is not None:
+            return _result(
+                "system.coverage",
+                boundary_failure.status,
+                boundary_failure.method,
+                boundary_failure.diagnostics,
+            )
+
+        for block in system.blocks:
+            vertices, vertex_failure = _block_shell_vertices(system, block)
+            if vertex_failure is not None or vertices is None:
+                return _result(
+                    "system.coverage",
+                    vertex_failure.status if vertex_failure is not None else CheckStatus.FAIL,
+                    vertex_failure.method if vertex_failure is not None else "candidate block vertex lookup",
+                    vertex_failure.diagnostics if vertex_failure is not None else (),
+                )
+            for vertex in vertices:
+                if any(
+                    float(np.dot(normal, vertex - origin)) > 10.0 * pos_tol
+                    for normal, origin in boundary_planes
+                ):
+                    return _result(
+                        "system.coverage",
+                        CheckStatus.FAIL,
+                        "excavated candidate exterior boundary",
+                        (
+                            Diagnostic(
+                                code="OVERLAPPING_BLOCKS",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Candidate block vertex protrudes outside the original source solid",
+                            ),
+                        ),
+                    )
+                if _point_strictly_inside_solid(
+                    vertex,
+                    excavation_solid,
+                    pos_tol,
+                ):
+                    return _result(
+                        "system.coverage",
+                        CheckStatus.FAIL,
+                        "excavated candidate exclusion",
+                        (
+                            Diagnostic(
+                                code="UNCOVERED_REGION",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Candidate block contains a vertex strictly inside excavation_solid",
+                            ),
+                        ),
+                    )
+
+        return _result(
+            "system.coverage",
+            CheckStatus.PASS,
+            "excavation-aware candidate boundary and exclusion validation",
         )
 
     pos_tol = context.config.tolerances.position_residual_m
@@ -1651,6 +1816,8 @@ def check_volume_balance(
     context: RunContext,
     *,
     backend: GeometryBackend,
+    pre_excavation_system: CandidateBlockSystem | None = None,
+    excavation_solid: SourceSolid | None = None,
 ) -> CheckResult:
     if context.cancellation.is_cancelled:
         return _result(
@@ -1679,6 +1846,157 @@ def check_volume_balance(
                     message="Candidate and working revisions differ",
                 ),
             ),
+        )
+
+    if pre_excavation_system is not None:
+        shells_before = {
+            shell.shell_id: shell
+            for shell in pre_excavation_system.shells
+        }
+        before_volume = 0.0
+        for block in pre_excavation_system.blocks:
+            outer_shell = shells_before.get(block.outer_shell_id)
+            if outer_shell is None:
+                return _result(
+                    "system.volume_balance",
+                    CheckStatus.FAIL,
+                    "pre-excavation shell lookup",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Pre-excavation block references an unknown outer shell",
+                        ),
+                    ),
+                )
+            measure = backend.measure_shell(
+                outer_shell,
+                pre_excavation_system.arrangement,
+            )
+            if not measure.is_success or measure.value is None:
+                return _result(
+                    "system.volume_balance",
+                    measure.status,
+                    "pre-excavation outer shell volume",
+                    measure.diagnostics,
+                )
+            before_volume += float(measure.value.value)
+            for cavity_id in block.cavity_shell_ids:
+                cavity_shell = shells_before.get(cavity_id)
+                if cavity_shell is None:
+                    return _result(
+                        "system.volume_balance",
+                        CheckStatus.FAIL,
+                        "pre-excavation cavity lookup",
+                        (
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Pre-excavation block references an unknown cavity shell",
+                            ),
+                        ),
+                    )
+                cavity_measure = backend.measure_shell(
+                    cavity_shell,
+                    pre_excavation_system.arrangement,
+                )
+                if not cavity_measure.is_success or cavity_measure.value is None:
+                    return _result(
+                        "system.volume_balance",
+                        cavity_measure.status,
+                        "pre-excavation cavity shell volume",
+                        cavity_measure.diagnostics,
+                    )
+                before_volume += float(cavity_measure.value.value)
+
+        shells_after = {
+            shell.shell_id: shell
+            for shell in system.shells
+        }
+        after_volume = 0.0
+        for block in system.blocks:
+            outer_shell = shells_after.get(block.outer_shell_id)
+            if outer_shell is None:
+                return _result(
+                    "system.volume_balance",
+                    CheckStatus.FAIL,
+                    "post-excavation shell lookup",
+                    (
+                        Diagnostic(
+                            code="INVALID_EDGE_INCIDENCE",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message="Post-excavation block references an unknown outer shell",
+                        ),
+                    ),
+                )
+            measure = backend.measure_shell(
+                outer_shell,
+                system.arrangement,
+            )
+            if not measure.is_success or measure.value is None:
+                return _result(
+                    "system.volume_balance",
+                    measure.status,
+                    "post-excavation outer shell volume",
+                    measure.diagnostics,
+                )
+            after_volume += float(measure.value.value)
+            for cavity_id in block.cavity_shell_ids:
+                cavity_shell = shells_after.get(cavity_id)
+                if cavity_shell is None:
+                    return _result(
+                        "system.volume_balance",
+                        CheckStatus.FAIL,
+                        "post-excavation cavity lookup",
+                        (
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.system_checks",
+                                message="Post-excavation block references an unknown cavity shell",
+                            ),
+                        ),
+                    )
+                cavity_measure = backend.measure_shell(
+                    cavity_shell,
+                    system.arrangement,
+                )
+                if not cavity_measure.is_success or cavity_measure.value is None:
+                    return _result(
+                        "system.volume_balance",
+                        cavity_measure.status,
+                        "post-excavation cavity shell volume",
+                        cavity_measure.diagnostics,
+                    )
+                after_volume += float(cavity_measure.value.value)
+
+        vol_tol = context.config.tolerances.volume_comparison_abs_m3
+        if (
+            not np.isfinite(before_volume)
+            or not np.isfinite(after_volume)
+            or after_volume < -vol_tol
+            or after_volume > before_volume + vol_tol
+        ):
+            return _result(
+                "system.volume_balance",
+                CheckStatus.FAIL,
+                "excavation-aware block volume comparison",
+                (
+                    Diagnostic(
+                        code="VOLUME_MISMATCH",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Post-excavation block volume is invalid or exceeds the pre-excavation volume",
+                    ),
+                ),
+            )
+        return _result(
+            "system.volume_balance",
+            CheckStatus.PASS,
+            "excavation-aware pre/post block volume balance",
         )
 
     pos_tol = context.config.tolerances.position_residual_m
@@ -2119,12 +2437,16 @@ def check_interface_consistency(
             sides = (interface.side_a, interface.side_b)
             block_sides = [s for s in sides if s.block_id is not None]
             ext_sides = [s for s in sides if s.exterior_region_ref is not None]
+            allowed_roles = (
+                frozenset((BoundaryRole.ORIGINAL_EXTERIOR,)),
+                frozenset((BoundaryRole.EXCAVATION_FREE_FACE,)),
+            )
             if (
                 len(block_sides) != 1
                 or len(ext_sides) != 1
                 or int(block_sides[0].block_id) != used_bid
                 or ext_sides[0].exterior_region_ref != "exterior"
-                or interface.boundary_roles != frozenset((BoundaryRole.ORIGINAL_EXTERIOR,))
+                or interface.boundary_roles not in allowed_roles
             ):
                 return _result(
                     "system.interface_consistency",
@@ -2135,11 +2457,29 @@ def check_interface_consistency(
                             code="INTERFACE_INCONSISTENCY",
                             severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message=f"Single-used FaceId {fid} must have ORIGINAL_EXTERIOR and exterior side",
+                            message=(
+                                f"Single-used FaceId {fid} must have "
+                                "ORIGINAL_EXTERIOR or EXCAVATION_FREE_FACE "
+                                "and exterior side"
+                            ),
                         ),
                     ),
                 )
-            if surf_roles is not None and BoundaryRole.ORIGINAL_EXTERIOR not in surf_roles:
+            if (
+                surf_roles is not None
+                and not (
+                    (
+                        BoundaryRole.ORIGINAL_EXTERIOR
+                        in interface.boundary_roles
+                        and BoundaryRole.ORIGINAL_EXTERIOR in surf_roles
+                    )
+                    or (
+                        BoundaryRole.EXCAVATION_FREE_FACE
+                        in interface.boundary_roles
+                        and BoundaryRole.EXCAVATION_FREE_FACE in surf_roles
+                    )
+                )
+            ):
                 return _result(
                     "system.interface_consistency",
                     CheckStatus.FAIL,
@@ -2149,7 +2489,11 @@ def check_interface_consistency(
                             code="INTERFACE_INCONSISTENCY",
                             severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message=f"Single-used FaceId {fid} lacks ORIGINAL_EXTERIOR working surface role",
+                            message=(
+                                f"Single-used FaceId {fid} lacks the matching "
+                                "ORIGINAL_EXTERIOR or EXCAVATION_FREE_FACE "
+                                "working surface role"
+                            ),
                         ),
                     ),
                 )
@@ -2199,6 +2543,23 @@ def check_interface_consistency(
                             severity=Severity.ERROR,
                             stage="verification.system_checks",
                             message=f"Exterior boundary FaceId {fid} cannot be shared between two blocks",
+                        ),
+                    ),
+                )
+            if surf_roles is not None and BoundaryRole.EXCAVATION_FREE_FACE in surf_roles:
+                return _result(
+                    "system.interface_consistency",
+                    CheckStatus.FAIL,
+                    "shared excavation-free working provenance",
+                    (
+                        Diagnostic(
+                            code="INTERFACE_INCONSISTENCY",
+                            severity=Severity.ERROR,
+                            stage="verification.system_checks",
+                            message=(
+                                f"Excavation-free boundary FaceId {fid} "
+                                "cannot be shared between two blocks"
+                            ),
                         ),
                     ),
                 )
