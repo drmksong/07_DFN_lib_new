@@ -537,10 +537,101 @@ def _slice_triangle(
     return (np.asarray(unique, dtype=np.float64),)
 
 
+def _planar_face_loops_xyz(
+    nodes: list[np.ndarray],
+    edges: set[tuple[int, int]],
+    basis_uv: np.ndarray,
+) -> tuple[list[np.ndarray], list[np.ndarray]] | None:
+    """Extract minimal bounded 2D planar face loops when vertices have degree > 2."""
+    import math
+
+    if not edges:
+        return [], []
+    points_uv = np.vstack(nodes) @ basis_uv
+    adjacency: dict[int, list[int]] = {}
+    for first, second in edges:
+        adjacency.setdefault(first, []).append(second)
+        adjacency.setdefault(second, []).append(first)
+
+    # Peel degree-1 dangling chains first.
+    active_edges = set(edges)
+    dangling_chains: list[np.ndarray] = []
+    deg1 = [node for node, nbrs in adjacency.items() if len(nbrs) == 1]
+    while deg1:
+        start = deg1.pop()
+        nbrs = [
+            n
+            for n in adjacency.get(start, ())
+            if (min(start, n), max(start, n)) in active_edges
+        ]
+        if not nbrs:
+            continue
+        nxt = nbrs[0]
+        active_edges.remove((min(start, nxt), max(start, nxt)))
+        dangling_chains.append(np.vstack((nodes[start], nodes[nxt])))
+        rem = [
+            n
+            for n in adjacency.get(nxt, ())
+            if (min(nxt, n), max(nxt, n)) in active_edges
+        ]
+        if len(rem) == 1:
+            deg1.append(nxt)
+
+    if not active_edges:
+        return [], dangling_chains
+
+    active_adj: dict[int, list[int]] = {}
+    for first, second in active_edges:
+        active_adj.setdefault(first, []).append(second)
+        active_adj.setdefault(second, []).append(first)
+
+    sorted_nbrs: dict[int, list[int]] = {}
+    for node, nbrs in active_adj.items():
+        sorted_nbrs[node] = sorted(
+            nbrs,
+            key=lambda nbr: math.atan2(
+                float(points_uv[nbr, 1] - points_uv[node, 1]),
+                float(points_uv[nbr, 0] - points_uv[node, 0]),
+            ),
+        )
+
+    half_edges = {
+        (first, second) for first, second in active_edges
+    } | {
+        (second, first) for first, second in active_edges
+    }
+    used: set[tuple[int, int]] = set()
+    loops: list[np.ndarray] = []
+    for start_edge in sorted(half_edges):
+        if start_edge in used:
+            continue
+        cycle: list[int] = []
+        curr = start_edge
+        while curr not in used:
+            used.add(curr)
+            u_idx, v_idx = curr
+            cycle.append(u_idx)
+            nbrs = sorted_nbrs[v_idx]
+            back_idx = nbrs.index(u_idx)
+            next_v = nbrs[(back_idx - 1) % len(nbrs)]
+            curr = (v_idx, next_v)
+            if len(cycle) > len(half_edges) + 2:
+                return None
+        if curr != start_edge or len(cycle) < 3:
+            continue
+        ring_uv = points_uv[cycle]
+        area = _signed_area(ring_uv)
+        if area > 1e-12:
+            loops.append(np.vstack([nodes[idx] for idx in cycle]))
+    return loops, dangling_chains
+
+
 def _section_graph(
     segments_xyz: list[np.ndarray],
     isolated_points_xyz: list[np.ndarray],
     epsilon: float,
+    *,
+    basis_uv: np.ndarray | None = None,
 ) -> tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray]] | None:
     nodes: list[np.ndarray] = []
     edges: set[tuple[int, int]] = set()
@@ -578,7 +669,13 @@ def _section_graph(
         adjacency[first].add(second)
         adjacency[second].add(first)
     if any(len(neighbours) > 2 for neighbours in adjacency.values()):
-        return None
+        if basis_uv is None:
+            return None
+        planar = _planar_face_loops_xyz(nodes, edges, basis_uv)
+        if planar is None:
+            return None
+        planar_loops, planar_chains = planar
+        return planar_loops, planar_chains, isolated_points_xyz
 
     unused = set(edges)
     loops: list[np.ndarray] = []
@@ -691,7 +788,12 @@ def _section_triangles(
                 else:
                     segments_xyz.append(intersection)
 
-    graph = _section_graph(segments_xyz, isolated, position_tolerance)
+    graph = _section_graph(
+        segments_xyz,
+        isolated,
+        position_tolerance,
+        basis_uv=surface.frame.basis_xyz[:, :2],
+    )
     if graph is None:
         return _diagnostic_result(
             OperationStatus.UNCERTAIN,

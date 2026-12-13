@@ -567,6 +567,35 @@ class BlockTracer:
                     candidate_normal,
                     faces_by_id,
                 ):
+                    if allow_multi_surface_edges:
+                        candidate_keys = [
+                            cls._face_use_key(
+                                face_use,
+                                arrangement,
+                                1e-10,
+                                use_quantized=True,
+                            )
+                            for face_use in candidates
+                        ]
+                        unique_candidates = [
+                            face_use
+                            for face_use, candidate_key in zip(
+                                candidates,
+                                candidate_keys,
+                            )
+                            if candidate_key
+                            and candidate_keys.count(candidate_key) == 1
+                        ]
+                        if unique_candidates:
+                            unique_candidates.sort(
+                                key=lambda face_use: cls._face_use_key(
+                                    face_use,
+                                    arrangement,
+                                    1e-10,
+                                    use_quantized=True,
+                                )
+                            )
+                            return OperationResult.ok(unique_candidates[0])
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
                         diagnostics=(
@@ -612,7 +641,7 @@ class BlockTracer:
                 ):
                     plane_reps.append((cand_use, normal))
             same_structural_plane = len(plane_reps) < len(tied)
-            if allow_multi_surface_edges and not same_structural_plane:
+            if allow_multi_surface_edges:
                 candidate_keys = [
                     cls._face_use_key(
                         cand_use,

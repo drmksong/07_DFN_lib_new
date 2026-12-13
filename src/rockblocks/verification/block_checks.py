@@ -369,27 +369,28 @@ def check_block_connectedness(
     for face in system.arrangement.faces:
         pairs: set[tuple[int, int]] = set()
         f_verts: set[int] = set()
-        for edge_id in face.outer_loop.edge_ids:
-            edge = edge_by_id.get(int(edge_id))
-            if edge is None:
-                return CheckResult(
-                    check_id="block.connectedness",
-                    status=CheckStatus.FAIL,
-                    method="face graph edge existence",
-                    diagnostics=(
-                        Diagnostic(
-                            code="INVALID_EDGE_INCIDENCE",
-                            severity=Severity.ERROR,
-                            stage="verification.block_checks",
-                            message=f"Face references unknown EdgeId {int(edge_id)}",
+        for loop in (face.outer_loop, *face.inner_loops):
+            for edge_id in loop.edge_ids:
+                edge = edge_by_id.get(int(edge_id))
+                if edge is None:
+                    return CheckResult(
+                        check_id="block.connectedness",
+                        status=CheckStatus.FAIL,
+                        method="face graph edge existence",
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="verification.block_checks",
+                                message=f"Face references unknown EdgeId {int(edge_id)}",
+                            ),
                         ),
-                    ),
-                )
-            u = int(edge.start_vertex_id)
-            v = int(edge.end_vertex_id)
-            pairs.add((u, v) if u < v else (v, u))
-            f_verts.add(u)
-            f_verts.add(v)
+                    )
+                u = int(edge.start_vertex_id)
+                v = int(edge.end_vertex_id)
+                pairs.add((u, v) if u < v else (v, u))
+                f_verts.add(u)
+                f_verts.add(v)
         face_to_edge_pairs[int(face.face_id)] = pairs
         face_to_vertices[int(face.face_id)] = f_verts
 

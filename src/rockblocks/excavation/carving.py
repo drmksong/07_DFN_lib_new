@@ -48,6 +48,7 @@ class ChunkFace:
     source_ids: tuple[SourceId, ...] = ()
     parent_object_refs: tuple[str, ...] = ()
     inner_loops: tuple[tuple[np.ndarray, ...], ...] = ()
+    support_surface_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,6 +377,7 @@ def _canonical_axis_aligned_chunk(
 
         source_ids: tuple[SourceId, ...] = ()
         parent_object_refs: tuple[str, ...] = ()
+        support_surface_id: int | None = None
         for source_face in chunk.faces:
             source_points = _clean_polygon(source_face.points, tolerance)
             if len(source_points) < 3:
@@ -398,6 +400,7 @@ def _canonical_axis_aligned_chunk(
                 continue
             source_ids = tuple(source_face.source_ids)
             parent_object_refs = tuple(source_face.parent_object_refs)
+            support_surface_id = source_face.support_surface_id
             break
 
         rebuilt.append(
@@ -405,6 +408,7 @@ def _canonical_axis_aligned_chunk(
                 points=canonical_points,
                 source_ids=source_ids,
                 parent_object_refs=parent_object_refs,
+                support_surface_id=support_surface_id,
             )
         )
     if len(rebuilt) != 6:
@@ -2595,6 +2599,8 @@ def _build_candidate_system(
     model_revision: str,
     tolerance: float,
     initial_surface_id: int = 1000,
+    cavities_already_inward: bool = False,
+    canonicalize_axis_aligned: bool = True,
 ) -> CandidateBlockSystem:
     all_chunks = tuple(
         chunk
@@ -2641,9 +2647,10 @@ def _build_candidate_system(
         shell_face_ids: list[FaceId] = []
         shell_face_uses: list[FaceUse] = []
         seen_face_keys: set[tuple] = set()
-        canonical_chunk = _canonical_axis_aligned_chunk(
-            chunk,
-            tolerance,
+        canonical_chunk = (
+            _canonical_axis_aligned_chunk(chunk, tolerance)
+            if canonicalize_axis_aligned
+            else None
         )
         merged_faces = (
             canonical_chunk.faces
@@ -2669,6 +2676,11 @@ def _build_candidate_system(
             if face_key in seen_face_keys:
                 continue
             seen_face_keys.add(face_key)
+            if orient_outward_for_cavity:
+                face_normal = _normal(cleaned)
+                face_centroid = np.mean(cleaned, axis=0)
+                if float(np.dot(face_normal, face_centroid - chunk_centroid)) < 0.0:
+                    cleaned = tuple(reversed(cleaned))
             cleaned_normal = _normal(cleaned)
             existing_face_id = face_id_by_geometry_key.get(face_key)
             if existing_face_id is not None:
@@ -2685,21 +2697,32 @@ def _build_candidate_system(
                     )
                 )
                 continue
-            if orient_outward_for_cavity:
-                face_normal = _normal(cleaned)
-                face_centroid = np.mean(cleaned, axis=0)
-                if float(np.dot(face_normal, face_centroid - chunk_centroid)) < 0.0:
-                    cleaned = tuple(reversed(cleaned))
 
             vertex_ids: list[VertexId] = []
             support_surface_ids: list[SurfaceId] = []
-            support_surface = SurfaceId(source_surface_counter)
-            source_surface_counter += 1
+            if face.support_surface_id is not None:
+                support_surface = SurfaceId(int(face.support_surface_id))
+            else:
+                support_surface = SurfaceId(source_surface_counter)
+                source_surface_counter += 1
             for point in cleaned:
                 key = _point_key(point, tolerance)
-                vertex_id = vertex_id_by_key[key]
-                vertex_ids.append(vertex_id)
+                vertex_id = vertex_id_by_key.get(key)
+                if vertex_id is None:
+                    nearest_key = min(
+                        point_map,
+                        key=lambda cand_key: float(
+                            np.linalg.norm(point_map[cand_key] - point)
+                        ),
+                    )
+                    vertex_id = vertex_id_by_key[nearest_key]
+                if not vertex_ids or vertex_ids[-1] != vertex_id:
+                    vertex_ids.append(vertex_id)
                 incident_surface_ids[vertex_id].add(support_surface)
+            if len(vertex_ids) >= 2 and vertex_ids[0] == vertex_ids[-1]:
+                vertex_ids.pop()
+            if len(vertex_ids) < 3:
+                continue
 
             loop_edge_ids: list[EdgeId] = []
             for index, start_vertex_id in enumerate(vertex_ids):
@@ -2883,7 +2906,7 @@ def _build_candidate_system(
         for cavity in cavities:
             cavity_shell, _ = append_chunk(
                 cavity,
-                orient_outward_for_cavity=True,
+                orient_outward_for_cavity=not cavities_already_inward,
             )
             cavity_shell_id = ShellId(len(shells))
             shells.append(
@@ -2893,7 +2916,11 @@ def _build_candidate_system(
                         FaceUse(
                             face_use_id=face_use.face_use_id,
                             face_id=face_use.face_id,
-                            orientation=-face_use.orientation,
+                            orientation=(
+                                face_use.orientation
+                                if cavities_already_inward
+                                else -face_use.orientation
+                            ),
                         )
                         for face_use in cavity_shell.face_uses
                     ),

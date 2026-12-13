@@ -407,15 +407,20 @@ def _candidate_face_region(
         axis=0,
     )
     normal_norm = float(np.linalg.norm(normal))
-    if normal_norm <= 1e-15:
-        return None
-    normal_unit = normal / normal_norm
+    if normal_norm <= 1e-18:
+        normal_unit = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    else:
+        normal_unit = normal / normal_norm
 
-    x_axis = point_array[1] - point_array[0]
-    x_norm = float(np.linalg.norm(x_axis))
-    if x_norm <= 1e-15:
-        return None
-    x_axis = x_axis / x_norm
+    edges_vec = np.roll(point_array, -1, axis=0) - point_array
+    edge_norms = np.linalg.norm(edges_vec, axis=1)
+    best_idx = int(np.argmax(edge_norms))
+    x_axis = edges_vec[best_idx]
+    x_norm = float(edge_norms[best_idx])
+    if x_norm <= 1e-18:
+        x_axis = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+    else:
+        x_axis = x_axis / x_norm
     y_axis = np.cross(normal_unit, x_axis)
     y_norm = float(np.linalg.norm(y_axis))
     if y_norm <= 1e-15:
@@ -441,16 +446,6 @@ def _candidate_face_region(
     basis = np.column_stack((x_axis, y_axis, z_axis))
     origin = point_array[0]
     outer_uv = (point_array - origin) @ basis[:, :2]
-    if outer_uv.shape[0] >= 3:
-        area = 0.5 * float(
-            sum(
-                outer_uv[index, 0] * outer_uv[(index + 1) % len(outer_uv), 1]
-                - outer_uv[(index + 1) % len(outer_uv), 0] * outer_uv[index, 1]
-                for index in range(len(outer_uv))
-            )
-        )
-        if abs(area) <= 1e-15:
-            return None
     return PolygonRegion(
         frame=LocalFrame(
             origin_xyz=origin,

@@ -612,6 +612,35 @@ class FractureEmbeddingService:
                         )
                     patch_regions.extend(boundary_patches)
 
+                covered_interface_ids = {
+                    interface_face_id
+                    for _, role, interface_face_id in patch_regions
+                    if role == FracturePatchRole.SHARED_INTERFACE
+                    and interface_face_id is not None
+                }
+                for face_mesh, role, interface_face_id in boundary_faces:
+                    if (
+                        role != FracturePatchRole.SHARED_INTERFACE
+                        or interface_face_id is None
+                        or interface_face_id in covered_interface_ids
+                    ):
+                        continue
+                    face_clip = clip_surface_to_face_triangles(
+                        region,
+                        face_mesh.triangles_xyz,
+                        position_tolerance=position_tolerance,
+                        area_tolerance=area_tolerance,
+                    )
+                    if not face_clip.is_success or face_clip.value is None:
+                        return OperationResult.stop(
+                            face_clip.status,
+                            diagnostics=face_clip.diagnostics,
+                        )
+                    for patch_region in face_clip.value.area_regions:
+                        patch_regions.append(
+                            (patch_region, role, interface_face_id)
+                        )
+
                 for patch_index, (
                     patch_region,
                     role,

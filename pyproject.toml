@@ -10,6 +10,9 @@ dependencies = [
   "numpy>=1.24",
 ]
 
+[project.scripts]
+rockblocks-paper = "rockblocks.cli:main"
+
 [tool.setuptools]
 package-dir = {"" = "src"}
 

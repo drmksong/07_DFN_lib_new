@@ -12,6 +12,11 @@ def create_geometry_backend(
     config: RunConfig,
 ) -> OperationResult[GeometryBackend]:
     name = config.geometry_backend.strip().lower()
+    if name == "occt":
+        from rockblocks.geometry.backend.occt_carving import (
+            create_occt_geometry_backend,
+        )
+        return create_occt_geometry_backend(config)
     if name == "python":
         return OperationResult.ok(
             PythonGeometryBackend(

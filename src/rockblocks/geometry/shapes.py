@@ -259,7 +259,7 @@ def _axis_and_profile_frame(
             v_ref = np.array((0.0, 0.0, 1.0), dtype=np.float64)
         elif name in {"y", "+y"}:
             u_ref = np.array((1.0, 0.0, 0.0), dtype=np.float64)
-            v_ref = np.array((0.0, 0.0, -1.0), dtype=np.float64)
+            v_ref = np.array((0.0, 0.0, 1.0), dtype=np.float64)
         else:
             u_ref = np.array((1.0, 0.0, 0.0), dtype=np.float64)
             v_ref = np.array((0.0, 1.0, 0.0), dtype=np.float64)
@@ -283,8 +283,6 @@ def _axis_and_profile_frame(
     v_unit = -sine * u_ref + cosine * v_ref
     u_unit /= np.linalg.norm(u_unit)
     v_unit /= np.linalg.norm(v_unit)
-    if float(np.dot(np.cross(u_unit, v_unit), axis_unit)) < 0.0:
-        v_unit = -v_unit
     return u_unit, v_unit, axis_unit
 
 

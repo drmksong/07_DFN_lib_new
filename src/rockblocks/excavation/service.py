@@ -366,6 +366,46 @@ class ExcavationService:
                 OperationStatus.FAILED,
                 diagnostics=validation_diagnostics,
             )
+        occt_selected = (
+            getattr(self.backend, "name", "") == "occt"
+            or getattr(
+                context.config.requested_capabilities,
+                "occt_excavation",
+                False,
+            )
+        )
+        if occt_selected:
+            from rockblocks.geometry.backend.occt_carving import (
+                carve_with_occt,
+                occt_available,
+            )
+            if not occt_available():
+                return OperationResult.stop(
+                    OperationStatus.UNSUPPORTED,
+                    diagnostics=(
+                        Diagnostic(
+                            code="OCCT_UNAVAILABLE",
+                            severity=Severity.WARNING,
+                            stage="excavation.service",
+                            message=(
+                                "OCCT excavation was selected but OCP/CadQuery "
+                                "is unavailable"
+                            ),
+                        ),
+                    ),
+                )
+            occt_request = ExcavationRequest(
+                stage_id=request.stage_id,
+                excavation_solid=aligned_solid,
+                length_unit="m",
+                origin_shift_xyz=None,
+            )
+            return carve_with_occt(
+                validated,
+                occt_request,
+                tolerance=context.config.tolerances.position_residual_m,
+                volume_tolerance=context.config.tolerances.degenerate_volume_m3,
+            )
         candidate = carve_candidate_system(
             validated.candidate_system,
             aligned_solid,

@@ -2,6 +2,8 @@
 
 from collections import deque
 
+import numpy as np
+
 from rockblocks.domain.blocks import CandidateBlockSystem
 from rockblocks.domain.diagnostics import Diagnostic
 from rockblocks.domain.enums import CheckStatus, Severity
@@ -105,9 +107,17 @@ def check_shell_closure(
         edge.edge_id: edge
         for edge in system.arrangement.network.edges
     }
+    vertex_by_id = {
+        int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64)
+        for vertex in system.arrangement.network.vertices.vertices
+    }
     face_by_id = {
         face.face_id: face
         for face in system.arrangement.faces
+    }
+    vertex_by_id = {
+        int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64)
+        for vertex in system.arrangement.network.vertices.vertices
     }
     for shell in system.shells:
         if not shell.face_uses:
@@ -188,28 +198,29 @@ def check_shell_closure(
                         ),
                     ),
                 )
-            for edge_id in face.outer_loop.edge_ids:
-                edge = edge_by_id.get(edge_id)
-                if edge is None:
-                    return CheckResult(
-                        check_id="topology.shell_closure",
-                        status=CheckStatus.FAIL,
-                        method="shell edge references",
-                        diagnostics=(
-                            Diagnostic(
-                                code="INVALID_EDGE_INCIDENCE",
-                                severity=Severity.ERROR,
-                                stage="verification.topology_checks",
-                                message=f"Shell face references unknown EdgeId {int(edge_id)}",
+            for loop in (face.outer_loop, *face.inner_loops):
+                for edge_id in loop.edge_ids:
+                    edge = edge_by_id.get(edge_id)
+                    if edge is None:
+                        return CheckResult(
+                            check_id="topology.shell_closure",
+                            status=CheckStatus.FAIL,
+                            method="shell edge references",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="INVALID_EDGE_INCIDENCE",
+                                    severity=Severity.ERROR,
+                                    stage="verification.topology_checks",
+                                    message=f"Shell face references unknown EdgeId {int(edge_id)}",
+                                ),
                             ),
-                        ),
-                    )
-                base_id = min(int(edge_id), int(edge.reverse_edge_id))
-                sign = face_use.orientation
-                if int(edge_id) != base_id:
-                    sign = -sign
-                uses[base_id] = uses.get(base_id, 0) + 1
-                balances[base_id] = balances.get(base_id, 0) + sign
+                        )
+                    base_id = min(int(edge_id), int(edge.reverse_edge_id))
+                    sign = face_use.orientation
+                    if int(edge_id) != base_id:
+                        sign = -sign
+                    uses[base_id] = uses.get(base_id, 0) + 1
+                    balances[base_id] = balances.get(base_id, 0) + sign
         if not uses or any(count != 2 for count in uses.values()) or any(
             balance != 0 for balance in balances.values()
         ):
@@ -231,6 +242,46 @@ def check_shell_closure(
         status=CheckStatus.PASS,
         method="each shell edge has exactly two opposite uses",
     )
+
+
+def _is_collinear_degree_two_split(
+    vertex_id: int,
+    vertex_edge_faces: dict[tuple[int, int], list[int]],
+    vertex_by_id: dict[int, np.ndarray],
+    link: dict[int, list[int]],
+    *,
+    angle_tolerance: float = 1e-9,
+) -> bool:
+    if len(link) != 2:
+        return False
+    if any(len(neighbours) != 2 for neighbours in link.values()):
+        return False
+
+    neighbour_ids: set[int] = set()
+    for edge_pair in vertex_edge_faces:
+        u, v = edge_pair
+        if u == vertex_id:
+            neighbour_ids.add(v)
+        elif v == vertex_id:
+            neighbour_ids.add(u)
+    if len(neighbour_ids) != 2:
+        return False
+
+    origin = vertex_by_id[vertex_id]
+    neighbours = [vertex_by_id[neighbour_id] for neighbour_id in neighbour_ids]
+    first = neighbours[0] - origin
+    second = neighbours[1] - origin
+    first_norm = float(np.linalg.norm(first))
+    second_norm = float(np.linalg.norm(second))
+    if first_norm <= angle_tolerance or second_norm <= angle_tolerance:
+        return False
+    first_unit = first / first_norm
+    second_unit = second / second_norm
+    opposite = float(np.dot(first_unit, second_unit)) < -(
+        1.0 - angle_tolerance
+    )
+    cross_norm = float(np.linalg.norm(np.cross(first_unit, second_unit)))
+    return bool(opposite and cross_norm <= angle_tolerance)
 
 
 def check_vertex_neighborhoods(
@@ -257,23 +308,28 @@ def check_vertex_neighborhoods(
         face.face_id: face
         for face in system.arrangement.faces
     }
+    vertex_by_id = {
+        int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64)
+        for vertex in system.arrangement.network.vertices.vertices
+    }
     for shell in system.shells:
         # vertex_id -> undirected incident edge pair -> list[face_index]
         vertex_edge_faces: dict[int, dict[tuple[int, int], list[int]]] = {}
         vertex_faces: dict[int, set[int]] = {}
         for face_index, face_use in enumerate(shell.face_uses):
             face = face_by_id[face_use.face_id]
-            for edge_id in face.outer_loop.edge_ids:
-                edge = edge_by_id[edge_id]
-                u = int(edge.start_vertex_id)
-                v = int(edge.end_vertex_id)
-                pair = (u, v) if u < v else (v, u)
-                for vertex_id in (u, v):
-                    vertex_faces.setdefault(vertex_id, set()).add(face_index)
-                    vertex_edge_faces.setdefault(vertex_id, {}).setdefault(
-                        pair,
-                        [],
-                    ).append(face_index)
+            for loop in (face.outer_loop, *face.inner_loops):
+                for edge_id in loop.edge_ids:
+                    edge = edge_by_id[edge_id]
+                    u = int(edge.start_vertex_id)
+                    v = int(edge.end_vertex_id)
+                    pair = (u, v) if u < v else (v, u)
+                    for vertex_id in (u, v):
+                        vertex_faces.setdefault(vertex_id, set()).add(face_index)
+                        vertex_edge_faces.setdefault(vertex_id, {}).setdefault(
+                            pair,
+                            [],
+                        ).append(face_index)
 
         for vertex_id, face_indices in vertex_faces.items():
             link: dict[int, list[int]] = {
@@ -298,7 +354,27 @@ def check_vertex_neighborhoods(
                 link[f_indices[0]].append(f_indices[1])
                 link[f_indices[1]].append(f_indices[0])
 
-            if len(link) < 3 or any(len(nbrs) != 2 for nbrs in link.values()):
+            collinear_degree_two = _is_collinear_degree_two_split(
+                vertex_id,
+                vertex_edge_faces[vertex_id],
+                vertex_by_id,
+                link,
+            )
+            if len(link) < 3 and not collinear_degree_two:
+                return CheckResult(
+                    check_id="topology.vertex_neighborhoods",
+                    status=CheckStatus.FAIL,
+                    method="face-link 2-regular cycle at shell vertices",
+                    diagnostics=(
+                        Diagnostic(
+                            code="NONMANIFOLD_BOUNDARY",
+                            severity=Severity.ERROR,
+                            stage="verification.topology_checks",
+                            message=f"Vertex {vertex_id} does not form a 2-regular face cycle",
+                        ),
+                    ),
+                )
+            if len(link) >= 3 and any(len(nbrs) != 2 for nbrs in link.values()):
                 return CheckResult(
                     check_id="topology.vertex_neighborhoods",
                     status=CheckStatus.FAIL,

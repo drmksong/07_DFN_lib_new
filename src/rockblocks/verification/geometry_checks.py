@@ -839,7 +839,27 @@ def check_self_intersections(
                         ),
                     )
 
-        triangles = _triangulate_polygon_3d(polygon, area_tol=area_tol)
+        holes: list[list[np.ndarray]] = []
+        for inner_loop in face.inner_loops:
+            hole_pts: list[np.ndarray] = []
+            for edge_id in inner_loop.edge_ids:
+                edge = edges.get(edge_id)
+                if edge is None:
+                    continue
+                start_pt = vertices.get(edge.start_vertex_id)
+                end_pt = vertices.get(edge.end_vertex_id)
+                if start_pt is None or end_pt is None:
+                    continue
+                hole_pts.append(start_pt)
+                face_segments.append((start_pt, end_pt))
+            if len(hole_pts) >= 3:
+                holes.append(hole_pts)
+
+        triangles = _triangulate_polygon_3d(
+            polygon,
+            hole_coords_list=holes,
+            area_tol=area_tol,
+        )
         if not triangles:
             return CheckResult(
                 check_id="geometry.self_intersections",
@@ -861,13 +881,19 @@ def check_self_intersections(
         bounds_by_face[fid] = (np.min(stacked, axis=0), np.max(stacked, axis=0))
 
     margin = max(10.0 * pos_tol, 1e-12)
-    face_ids = sorted(triangles_by_face)
+    face_ids = sorted(
+        triangles_by_face,
+        key=lambda fid: float(bounds_by_face[fid][0][0]),
+    )
     for first_index, first_id in enumerate(face_ids):
         min_a, max_a = bounds_by_face[first_id]
         segs_a = segments_by_face[first_id]
         tris_a = triangles_by_face[first_id]
+        max_a_x = float(max_a[0]) + margin
         for second_id in face_ids[first_index + 1 :]:
             min_b, max_b = bounds_by_face[second_id]
+            if float(min_b[0]) > max_a_x:
+                break
             if np.any(max_a + margin < min_b) or np.any(max_b + margin < min_a):
                 continue
             segs_b = segments_by_face[second_id]

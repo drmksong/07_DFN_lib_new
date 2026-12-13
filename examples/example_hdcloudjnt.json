@@ -1,0 +1,188 @@
+{
+  "case_name": "Cloud Joint 2",
+  "geometry": {
+    "domain": {
+      "x_length": 10.0,
+      "y_length": 10.0,
+      "z_length": 10.0,
+      "x_min": 0.0,
+      "y_min": 0.0,
+      "z_min": -10.0
+    },
+    "tunnel": {
+      "radius": 2.0,
+      "length": 8.0,
+      "axis": "y",
+      "axis_angle_deg": 0.0,
+      "center_x": 5.0,
+      "center_y": 4.0,
+      "center_z": -5.0,
+      "profile": "polygon",
+      "n_sides": 12
+    },
+    "build_order": "tunnel_then_joints",
+    "joints_mode": "mixed", 
+    "known_joints": [
+	{ "center_x": 0.0, "center_y": 0.0, "center_z": -9.2849, "dip_deg": 85.5074, "dip_direction_deg": 262.3146, "radius": 23.4168 },
+	{ "center_x": 3.5446, "center_y": 0.0, "center_z": 0.0,"dip_deg": 89.3609, "dip_direction_deg": 283.8471, "radius": 22.9026 },
+	{ "center_x": 7.9841, "center_y": 0.0, "center_z": -10.0, "dip_deg": 73.4676, "dip_direction_deg": 213.3498, "radius": 22.5238 },
+	{ "center_x": 10.0, "center_y": 0.6044, "center_z": -10.0, "dip_deg": 66.0347, "dip_direction_deg": 48.9042, "radius": 18.8252 },
+	{ "center_x": 8.1495, "center_y": 0.7025, "center_z": -10.0, "dip_deg": 72.4274, "dip_direction_deg": 329.7074, "radius": 16.0556 },
+  { "center_x": 21.8155, "center_y": 2.0529, "center_z": 3.839, "dip_deg": 61.429, "dip_direction_deg": 257.5285, "radius": 3.0504},
+  { "center_x": 21.9041, "center_y": -3.8269, "center_z": 0.7251, "dip_deg": 89.4701, "dip_direction_deg": 113.399, "radius": 2.4592},
+  { "center_x": 21.5996, "center_y": -0.6051, "center_z": 1.4324, "dip_deg": 82.634, "dip_direction_deg": 116.1645, "radius": 2.1505},
+  { "center_x": 21.9631, "center_y": -1.7725, "center_z": -0.4062, "dip_deg": 81.04, "dip_direction_deg": 107.5718, "radius": 1.9636},
+  { "center_x": 22.2029, "center_y": 3.4488, "center_z": 0.7607, "dip_deg": 76.5315, "dip_direction_deg": 90.7864, "radius": 1.9144},
+  { "center_x": 21.3295, "center_y": 1.7265, "center_z": 0.1565, "dip_deg": 80.0331, "dip_direction_deg": 115.4818, "radius": 1.8574},
+  { "center_x": 21.1458, "center_y": 0.5174, "center_z": 2.2206, "dip_deg": 65.8823, "dip_direction_deg": 33.1487, "radius": 1.8286},
+  { "center_x": 22.3908, "center_y": -1.0544, "center_z": 1.8031, "dip_deg": 76.5315, "dip_direction_deg": 90.7863, "radius": 1.7946},
+  { "center_x": 21.7846, "center_y": 5.5235, "center_z": 1.5758, "dip_deg": 69.4733, "dip_direction_deg": 260.5818, "radius": 1.7556},
+  { "center_x": 22.0538, "center_y": 3.9384, "center_z": 3.33, "dip_deg": 67.3918, "dip_direction_deg": 59.0554, "radius": 1.7032},
+  { "center_x": 21.471, "center_y": -1.3458, "center_z": 1.4492, "dip_deg": 73.7613, "dip_direction_deg": 261.617, "radius": 1.6233},
+  { "center_x": 20.7595, "center_y": 4.6088, "center_z": 1.2147, "dip_deg": 80.0419, "dip_direction_deg": 255.6076, "radius": 1.5984},
+  { "center_x": 20.7258, "center_y": -3.6739, "center_z": -0.1592, "dip_deg": 84.3688, "dip_direction_deg": 118.8485, "radius": 1.5887},
+  { "center_x": 21.2676, "center_y": 1.0601, "center_z": 0.468, "dip_deg": 85.1746, "dip_direction_deg": 122.0945, "radius": 1.5772},
+  { "center_x": 21.4158, "center_y": 5.0528, "center_z": 0.8439, "dip_deg": 65.0429, "dip_direction_deg": 256.7819,"radius": 1.5683},
+  { "center_x": 20.8449, "center_y": 4.6003, "center_z": 1.6676, "dip_deg": 78.7875, "dip_direction_deg": 89.7041,"radius": 1.5619 }
+    ],
+    "jointsets": [
+        {
+          "name": "jn_01",
+          "seed": 777,
+          "stochastic": {
+            "density": {
+              "value": 1.2664,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 53.22,
+                "dip_direction_deg": 261.7868,
+                "kappa": 4.35
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.95,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_02",
+          "seed": 888,
+          "stochastic": {
+            "density": {
+              "value": 0.9437,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 49.6733,
+                "dip_direction_deg": 129.3865,
+                "kappa": 1.1594
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.95,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_03",
+          "seed": 999,
+          "stochastic": {
+            "density": {
+              "value": 0.89,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 54.9019,
+                "dip_direction_deg": 64.5618,
+                "kappa": 4.3012
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.85,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_04",
+          "seed": 1111,
+          "stochastic": {
+            "density": {
+              "value": 0.7292,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 32.7916,
+                "dip_direction_deg": 95.0436,
+                "kappa": 0.9681
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.85,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        }
+      ],
+    "random_joint_count": 3,
+    "random_joint_seed": 42,
+    "min_block_volume": 1e-6
+  },
+  "material": {
+    "unit_weight": 26.0,
+    "cohesion": 0.0,
+    "friction_angle_deg": 30.0,
+    "area_tol": 1e-6
+  },
+  "solver": {
+    "dilation_angle_deg": 20.0,
+    "enable_virtual_gap": false,
+    "use_friction_surrogate": false,
+    "fallback_to_lp": true,
+    "verbose": true
+  },
+  "validation": {
+    "check_block_union": false,
+    "model_volume_tol_rel": 1e-3,
+    "centroid_tol": 1e-6,
+    "require_internal_interfaces": true,
+    "min_interface_area": 1e-8,
+    "normal_norm_tol": 1e-10
+  },
+  "output": {
+    "base_dir": "out",
+    "export_paraview": true,
+    "paraview_subdir": "paraview",
+    "linear_deflection": 0.05,
+    "visual_volume_reduction": 0.05,
+    "dlo_result_volume_reduction": 0.03,
+    "active_velocity_threshold": 1e-6
+  }
+}

@@ -1,0 +1,196 @@
+{
+  "case_name": "Cloud Joint Tun Demo",
+  "geometry": {
+    "domain": {
+      "x_length": 20.0,
+      "y_length": 20.0,
+      "z_length": 20.0,
+      "x_min": 20.0,
+      "y_min": -10.0,
+      "z_min": -10.0
+    },
+    "tunnel": {
+      "radius": 6.0,
+      "length": 20.0,
+      "axis": "y",
+      "axis_angle_deg": 0.0,
+      "center_x": 30.0,
+      "center_y": 0.0,
+      "center_z": -2.0,
+      "profile": "polygon",
+      "n_sides": 36,
+      "tunnel_polygon_xz_m": [[-4.7079, 0.1026], [-4.7529, -0.1418], [-4.8977, -1.3699], [-4.8994, -1.398], [-4.874, -1.4589], [-4.8412, -1.4906], [-4.4451, -1.7436], [-4.2044, -1.8348], [-4.1678, -1.8462], [5.5733, -2.4872], [5.6312, -2.4874], [5.8829, -2.4433], [7.0151, -2.1367], [7.409, -1.594], [7.4322, -1.512], [7.5108, -1.1826], [7.5425, -0.9169], [7.557, -0.6873], [7.258, 1.039], [7.2198, 1.2081], [7.1874, 1.283], [6.6808, 1.9596], [5.8654, 3.0085], [4.5975, 4.1659], [4.568, 4.1898], [4.5587, 4.1937], [4.5302, 4.2041], [3.1321, 4.706], [3.0822, 4.7211], [2.3503, 4.8945], [1.5589, 5.0506], [1.5455, 5.0506], [-0.9612, 4.668], [-0.972, 4.6662], [-1.7304, 4.5335], [-3.1821, 3.3669], [-3.7973, 2.7558], [-4.4004, 1.2338]]       
+    },
+    "build_order": "tunnel_then_joints",
+    "joints_mode": "mixed", 
+    "known_joints": [
+    {"center_x": 21, "center_y": 0, "center_z": 0, "dip_deg": 90, "dip_direction_deg":  90, "radius": 30},
+    {"center_x": 39, "center_y": 0, "center_z": 0, "dip_deg": 90, "dip_direction_deg": 270, "radius": 30},
+    {"center_x":  0, "center_y":-9, "center_z": 0, "dip_deg": 90, "dip_direction_deg": 180, "radius": 30},
+    {"center_x":  0, "center_y": 9, "center_z": 0, "dip_deg": 90, "dip_direction_deg":   0, "radius": 30},
+    {"center_x":  0, "center_y": 0, "center_z":-9, "dip_deg":  0, "dip_direction_deg":   0, "radius": 30},
+    {"center_x":  0, "center_y": 0, "center_z": 9, "dip_deg":  0, "dip_direction_deg":   0, "radius": 30},
+
+    {"center_x": 26.4749, "center_y": -15.8988, "center_z": 11.0668, "dip_deg": 89.0099, "dip_direction_deg": 173.9844, "radius": 200.4814},
+    {"center_x": 30.1371, "center_y": 7.5915, "center_z": 5.8581, "dip_deg": 83.0594, "dip_direction_deg": 32.7479, "radius": 70.8843},
+    {"center_x": 38.9904, "center_y": 0.9594, "center_z": -2.2454, "dip_deg": 86.4282, "dip_direction_deg": 296.1852, "radius": 70.1134},
+    {"center_x": 21.0179, "center_y": -13.0802, "center_z": -1.1995, "dip_deg": 83.1331, "dip_direction_deg": 317.4469, "radius": 60.3583},
+    {"center_x": 28.1986, "center_y": 9.5616, "center_z": 14.2527, "dip_deg": 35.5188, "dip_direction_deg": 255.494, "radius": 60.2666},
+    {"center_x": 29.6486, "center_y": 15.8146, "center_z": -9.7847, "dip_deg": 42.857, "dip_direction_deg": 271.2549, "radius": 60.1106},
+    {"center_x": 30.8343, "center_y": 0.0945, "center_z": 1.607, "dip_deg": 60.1271, "dip_direction_deg": 264.7876, "radius": 50.9173},
+    {"center_x": 22.5109, "center_y": 4.1791, "center_z": 8.9433, "dip_deg": 65.7867, "dip_direction_deg": 98.062, "radius": 50.6344},
+    {"center_x": 21.4982, "center_y": -2.4336, "center_z": -11.4454, "dip_deg": 48.9134, "dip_direction_deg": 226.788, "radius": 50.2286},
+    {"center_x": 19.5102, "center_y": -11.0459, "center_z": -9.119, "dip_deg": 72.6049, "dip_direction_deg": 63.5104, "radius": 50.2162},
+    {"center_x": 25.552, "center_y" : 12.8237, "center_z": -0.8616, "dip_deg": 40.6453, "dip_direction_deg": 84.6864, "radius": 40.9004},
+    {"center_x": 35.8946, "center_y": -5.6895, "center_z": 5.7726, "dip_deg": 73.6732, "dip_direction_deg": 129.6564, "radius": 40.8849},
+    {"center_x": 31.2946, "center_y": 7.4881, "center_z": 9.5921, "dip_deg": 60.6159, "dip_direction_deg": 101.722, "radius": 40.7309},
+    {"center_x": 22.0553, "center_y": 8.1763, "center_z": 11.3226, "dip_deg": 49.1981, "dip_direction_deg": 29.0002, "radius": 40.7121},
+    {"center_x": 21.5713, "center_y": -9.6029, "center_z": -11.8101, "dip_deg": 72.3537, "dip_direction_deg": 94.6197, "radius": 40.5749},
+    {"center_x": 31.5496, "center_y": 7.6182, "center_z": 10.4121, "dip_deg": 88.5596, "dip_direction_deg": 141.789, "radius": 40.4448},
+    {"center_x": 31.6311, "center_y": 7.4227, "center_z": -9.3867, "dip_deg": 58.4206, "dip_direction_deg": 130.5352, "radius": 40.245},
+    {"center_x": 29.5411, "center_y": 2.5965, "center_z": -11.2984, "dip_deg": 51.7661, "dip_direction_deg": 266.1382, "radius": 40.1993},
+    {"center_x": 33.802, "center_y" : 6.6801, "center_z": 6.8317, "dip_deg": 39.1586, "dip_direction_deg": 46.0761, "radius": 40.1436},
+    {"center_x": 27.5387, "center_y": 11.4348, "center_z": 2.073, "dip_deg": 85.2348, "dip_direction_deg": 68.3877, "radius": 30.8909}
+
+    ],
+    "jointsets": [
+        {
+          "name": "jn_01",
+          "seed": 777,
+          "stochastic": {
+            "density": {
+              "value": 0,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 53.22,
+                "dip_direction_deg": 171.7868,
+                "kappa": 4.35
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.95,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_02",
+          "seed": 888,
+          "stochastic": {
+            "density": {
+              "value": 0.0,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 49.6733,
+                "dip_direction_deg": 39.3865,
+                "kappa": 1.1594
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.95,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_03",
+          "seed": 999,
+          "stochastic": {
+            "density": {
+              "value": 0.0,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 54.9019,
+                "dip_direction_deg": -25.4382,
+                "kappa": 4.3012
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.85,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        {
+          "name": "jn_04",
+          "seed": 1111,
+          "stochastic": {
+            "density": {
+              "value": 0.0,
+              "unit": "per_m3"
+            },
+            "orientation": {
+              "distribution": "fisher",
+              "params": {
+                "dip_deg": 32.7916,
+                "dip_direction_deg": 5.0436,
+                "kappa": 0.9681
+              }
+            },
+            "size": {
+              "distribution": "power_law",
+              "params": {
+                "alpha": 4.85,
+                "xmin": 0.5,
+                "unit": "m"
+              }
+            }
+          }
+        }
+      ],
+    "random_joint_count": 3,
+    "random_joint_seed": 42,
+    "min_block_volume": 1e-6
+  },
+  "material": {
+    "unit_weight": 26.0,
+    "cohesion": 3.0,
+    "friction_angle_deg": 20.0,
+    "area_tol": 1e-6
+  },
+  "solver": {
+    "dilation_angle_deg": 20.0,
+    "enable_virtual_gap": false,
+    "use_friction_surrogate": true,
+    "fallback_to_lp": true,
+    "verbose": true
+  },
+  "validation": {
+    "check_block_union": false,
+    "model_volume_tol_rel": 1e-3,
+    "centroid_tol": 1e-6,
+    "require_internal_interfaces": true,
+    "min_interface_area": 1e-8,
+    "normal_norm_tol": 1e-10
+  },
+  "output": {
+    "base_dir": "out",
+    "export_paraview": true,
+    "paraview_subdir": "paraview",
+    "linear_deflection": 0.05,
+    "visual_volume_reduction": 0.05,
+    "dlo_result_volume_reduction": 0.03,
+    "active_velocity_threshold": 1e-6
+  }
+}

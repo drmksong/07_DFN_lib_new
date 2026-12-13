@@ -24,6 +24,8 @@ class Capabilities:
     nonmanifold_contacts: bool
     excavation: bool = False
     fracture_embedding: bool = False
+    occt_excavation: bool = False
+    tunnel_then_joints: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +76,7 @@ def validate_config(config: RunConfig) -> tuple[Diagnostic, ...]:
                 message="geometry_backend must not be empty",
             )
         )
-    elif config.geometry_backend not in {"python", "native"}:
+    elif config.geometry_backend not in {"python", "native", "occt"}:
         diagnostics.append(
             Diagnostic(
                 code="INVALID_CONFIGURATION",
