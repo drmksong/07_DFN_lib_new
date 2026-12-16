@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import importlib.util
 import math
+import sys
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -832,7 +833,14 @@ def verify_occt_cut_components(
         edges_by_id = {
             int(e.edge_id): e for e in candidate.arrangement.network.edges
         }
-        for block in candidate.blocks:
+        total_blocks = len(candidate.blocks)
+        for block_idx, block in enumerate(candidate.blocks, start=1):
+            if total_blocks >= 10 and (block_idx == 1 or block_idx % 25 == 0 or block_idx == total_blocks):
+                print(
+                    f"[occt] carving block {block_idx}/{total_blocks}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             if _aabbs_disjoint(
                 _block_aabb(block, shells_by_id, faces_by_id, edges_by_id, vertices_by_id),
                 exc_aabb,
@@ -924,23 +932,18 @@ def carve_with_occt(
             f"OCCT excavation preparation failed: {exc}",
         )
 
-    verification = verify_occt_cut_components(
-        validated.candidate_system,
-        excavation_solid,
-        length_unit="m",
-        tolerance=volume_tolerance,
-    )
-    if not verification.is_success:
-        return OperationResult.stop(
-            verification.status,
-            diagnostics=verification.diagnostics,
-        )
-
     try:
         excavation_shape = _source_solid_to_cadquery(
             excavation_solid,
             length_unit="m",
         )
+    except (RuntimeError, TypeError, ValueError) as exc:
+        return _failed(
+            "OCCT_EXCAVATION_CONVERSION_FAILED",
+            f"Could not convert excavation solid to OCCT: {exc}",
+        )
+
+    try:
         candidate = validated.candidate_system
 
         from rockblocks.excavation.carving import (
@@ -964,14 +967,27 @@ def carve_with_occt(
         edges_by_id = {
             int(e.edge_id): e for e in candidate.arrangement.network.edges
         }
-        for block in candidate.blocks:
+        total_blocks = len(candidate.blocks)
+        for block_idx, block in enumerate(candidate.blocks, start=1):
+            if total_blocks >= 10 and (block_idx == 1 or block_idx % 25 == 0 or block_idx == total_blocks):
+                print(
+                    f"[occt] carving block {block_idx}/{total_blocks}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             if _aabbs_disjoint(
                 _block_aabb(block, shells_by_id, faces_by_id, edges_by_id, vertices_by_id),
                 exc_aabb,
             ):
-                outer_chunk, cavity_chunks = _block_to_chunks(
-                    candidate, block, shells_by_id, faces_by_id, edges_by_id, vertices_by_id
-                )
+                try:
+                    outer_chunk, cavity_chunks = _block_to_chunks(
+                        candidate, block, shells_by_id, faces_by_id, edges_by_id, vertices_by_id
+                    )
+                except (RuntimeError, TypeError, ValueError) as exc:
+                    return _failed(
+                        "OCCT_CUT_FAILED",
+                        f"OCCT block cut failed: {exc}",
+                    )
                 if outer_chunk is not None:
                     outer_groups.append((outer_chunk,))
                     cavities_by_group.append(cavity_chunks)
@@ -985,23 +1001,35 @@ def carve_with_occt(
                         )
                     )
                 continue
-            block_shape = candidate_block_to_cadquery(
-                candidate,
-                block,
-                length_unit="m",
-            )
-            cut_shape = _ocp_cut(block_shape, excavation_shape)
+            try:
+                block_shape = candidate_block_to_cadquery(
+                    candidate,
+                    block,
+                    length_unit="m",
+                )
+                cut_shape = _ocp_cut(block_shape, excavation_shape)
+            except (RuntimeError, TypeError, ValueError) as exc:
+                return _failed(
+                    "OCCT_CUT_FAILED",
+                    f"OCCT block cut failed: {exc}",
+                )
             if not _ocp_validate(cut_shape):
                 return _failed(
                     "OCCT_CUT_INVALID",
                     f"OCCT cut result for block {int(block.block_id)} is invalid",
                 )
-            residual_solids = _shape_solids(cut_shape)
-            valid_residuals = []
-            for residual_solid in residual_solids:
-                residual_volume = float(residual_solid.Volume())
-                if residual_volume > volume_tolerance:
-                    valid_residuals.append(residual_solid)
+            try:
+                residual_solids = _shape_solids(cut_shape)
+                valid_residuals = []
+                for residual_solid in residual_solids:
+                    residual_volume = float(residual_solid.Volume())
+                    if residual_volume > volume_tolerance:
+                        valid_residuals.append(residual_solid)
+            except (RuntimeError, TypeError, ValueError) as exc:
+                return _failed(
+                    "OCCT_CUT_FAILED",
+                    f"OCCT block cut failed: {exc}",
+                )
 
             if not valid_residuals:
                 lineage.append(
@@ -1027,7 +1055,13 @@ def carve_with_occt(
                 outer_groups.append((outer_chunk,))
                 cavities_by_group.append(cavity_chunks)
                 component_count += 1
-                residual_volumes.append(float(residual_solid.Volume()))
+                try:
+                    residual_volumes.append(float(residual_solid.Volume()))
+                except (RuntimeError, TypeError, ValueError) as exc:
+                    return _failed(
+                        "OCCT_CUT_FAILED",
+                        f"OCCT block cut failed: {exc}",
+                    )
 
             if component_count == 0:
                 lineage.append(
@@ -1044,7 +1078,13 @@ def carve_with_occt(
                 type(block.block_id)(index)
                 for index in range(block_start, next_block_id)
             )
-            original_volume = float(block_shape.Volume())
+            try:
+                original_volume = float(block_shape.Volume())
+            except (RuntimeError, TypeError, ValueError) as exc:
+                return _failed(
+                    "OCCT_CUT_FAILED",
+                    f"OCCT block cut failed: {exc}",
+                )
             if component_count > 1:
                 change_type = "split"
             elif abs(sum(residual_volumes) - original_volume) <= max(

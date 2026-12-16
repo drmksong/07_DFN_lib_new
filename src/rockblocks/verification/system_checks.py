@@ -20,6 +20,11 @@ from rockblocks.geometry._triangulation import (
     triangulate_polygon_2d,
     triangulate_polygon_with_holes_2d,
 )
+from rockblocks.geometry.backend.mlx_ops import (
+    batch_aabb_overlap_pairs,
+    batch_points_in_aabb_candidates,
+    mlx_availability,
+)
 from rockblocks.geometry.backend.protocol import GeometryBackend
 from rockblocks.verification.geometry_checks import check_self_intersections
 
@@ -1216,202 +1221,217 @@ def check_interior_overlaps(
         bounds.append(bound)
         block_polyhedra.append(_block_outward_planes(system, block, pos_tol, angle_tol))
 
-    for first_index, (first_minimum, first_maximum) in enumerate(bounds):
+    if mlx_availability():
+        block_mins = np.vstack([bound_minimum for bound_minimum, _bound_maximum in bounds])
+        block_maxs = np.vstack([bound_maximum for _bound_minimum, bound_maximum in bounds])
+        block_pairs = batch_aabb_overlap_pairs(
+            block_mins,
+            block_maxs,
+            margin=max(1e-4, pos_tol),
+        )
+    else:
+        block_pairs = [
+            (first_index, second_index)
+            for first_index in range(len(bounds))
+            for second_index in range(first_index + 1, len(bounds))
+        ]
+
+    for first_index, second_index in block_pairs:
+        first_minimum, first_maximum = bounds[first_index]
+        second_minimum, second_maximum = bounds[second_index]
         first_planes, first_convex = block_polyhedra[first_index]
-        for second_index in range(first_index + 1, len(bounds)):
-            if context.cancellation.is_cancelled:
-                return _result(
-                    "system.interior_overlaps",
-                    CheckStatus.INDETERMINATE,
-                    "cancellation check",
-                    (
-                        Diagnostic(
-                            code="CANCELLED",
-                            severity=Severity.WARNING,
-                            stage="verification.system_checks",
-                            message="Interior overlap check cancelled",
-                        ),
+        if context.cancellation.is_cancelled:
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "cancellation check",
+                (
+                    Diagnostic(
+                        code="CANCELLED",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Interior overlap check cancelled",
                     ),
-                )
-            second_minimum, second_maximum = bounds[second_index]
-            overlap_minimum = np.maximum(first_minimum, second_minimum)
-            overlap_maximum = np.minimum(first_maximum, second_maximum)
-            if np.any(overlap_maximum - overlap_minimum <= pos_tol):
-                continue
-            second_planes, second_convex = block_polyhedra[second_index]
+                ),
+            )
+        overlap_minimum = np.maximum(first_minimum, second_minimum)
+        overlap_maximum = np.minimum(first_maximum, second_maximum)
+        if np.any(overlap_maximum - overlap_minimum <= pos_tol):
+            continue
+        second_planes, second_convex = block_polyhedra[second_index]
 
-            if (
-                first_convex
-                and second_convex
-                and first_planes is not None
-                and second_planes is not None
-                and not system.blocks[first_index].cavity_shell_ids
-                and not system.blocks[second_index].cavity_shell_ids
+        if (
+            first_convex
+            and second_convex
+            and first_planes is not None
+            and second_planes is not None
+            and not system.blocks[first_index].cavity_shell_ids
+            and not system.blocks[second_index].cavity_shell_ids
+        ):
+            cos_thresh = math.cos(max(angle_tol, 1e-7))
+            if any(
+                float(np.dot(na, nb)) <= -cos_thresh
+                and float(np.dot(na, oa - ob)) <= 10.0 * pos_tol
+                for na, oa in first_planes
+                for nb, ob in second_planes
             ):
-                cos_thresh = math.cos(max(angle_tol, 1e-7))
-                if any(
-                    float(np.dot(na, nb)) <= -cos_thresh
-                    and float(np.dot(na, oa - ob)) <= 10.0 * pos_tol
-                    for na, oa in first_planes
-                    for nb, ob in second_planes
-                ):
-                    continue
-                combined_planes = _deduplicate_planes(
-                    (*first_planes, *second_planes),
-                    pos_tol,
-                    angle_tol,
-                )
-                inter_verts = _cell_vertices(combined_planes, pos_tol)
-                if len(inter_verts) < 4:
-                    continue
-                inter_vol = _cell_volume(inter_verts, combined_planes, pos_tol, angle_tol)
-                if inter_vol <= vol_tol:
-                    continue
-                witness = np.mean(np.vstack(inter_verts), axis=0)
-                first_loc = backend.point_in_block(witness, system.blocks[first_index], system)
-                second_loc = backend.point_in_block(witness, system.blocks[second_index], system)
-                if not first_loc.is_success or not second_loc.is_success:
-                    return _result(
-                        "system.interior_overlaps",
-                        CheckStatus.INDETERMINATE,
-                        "convex polyhedron overlap point-in-block witness",
-                        (*first_loc.diagnostics, *second_loc.diagnostics),
-                    )
-                if first_loc.value == 1 and second_loc.value == 1:
-                    return _result(
-                        "system.interior_overlaps",
-                        CheckStatus.FAIL,
-                        "convex half-space intersection witness",
-                        (
-                            Diagnostic(
-                                code="OVERLAPPING_BLOCKS",
-                                severity=Severity.ERROR,
-                                stage="verification.system_checks",
-                                message="Two blocks share a positive-volume interior overlap",
-                            ),
-                        ),
-                    )
+                continue
+            combined_planes = _deduplicate_planes(
+                (*first_planes, *second_planes),
+                pos_tol,
+                angle_tol,
+            )
+            inter_verts = _cell_vertices(combined_planes, pos_tol)
+            if len(inter_verts) < 4:
+                continue
+            inter_vol = _cell_volume(inter_verts, combined_planes, pos_tol, angle_tol)
+            if inter_vol <= vol_tol:
+                continue
+            witness = np.mean(np.vstack(inter_verts), axis=0)
+            first_loc = backend.point_in_block(witness, system.blocks[first_index], system)
+            second_loc = backend.point_in_block(witness, system.blocks[second_index], system)
+            if not first_loc.is_success or not second_loc.is_success:
                 return _result(
                     "system.interior_overlaps",
                     CheckStatus.INDETERMINATE,
-                    "convex half-space overlap ambiguity",
-                    (
-                        Diagnostic(
-                            code="UNCERTAIN_GEOMETRIC_PREDICATE",
-                            severity=Severity.WARNING,
-                            stage="verification.system_checks",
-                            message="Overlap polyhedron witness lies on block boundary",
-                        ),
-                    ),
+                    "convex polyhedron overlap point-in-block witness",
+                    (*first_loc.diagnostics, *second_loc.diagnostics),
                 )
-
-            center = (overlap_minimum + overlap_maximum) * 0.5
-            first_location = backend.point_in_block(center, system.blocks[first_index], system)
-            second_location = backend.point_in_block(center, system.blocks[second_index], system)
-            if not first_location.is_success or not second_location.is_success:
-                return _result(
-                    "system.interior_overlaps",
-                    CheckStatus.INDETERMINATE,
-                    "non-convex overlap point-in-block validation",
-                    (*first_location.diagnostics, *second_location.diagnostics),
-                )
-            if first_location.value == 1 and second_location.value == 1:
+            if first_loc.value == 1 and second_loc.value == 1:
                 return _result(
                     "system.interior_overlaps",
                     CheckStatus.FAIL,
-                    "strict interior witness point for block overlap",
+                    "convex half-space intersection witness",
                     (
                         Diagnostic(
                             code="OVERLAPPING_BLOCKS",
                             severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message="Two blocks contain a strict interior witness point",
+                            message="Two blocks share a positive-volume interior overlap",
                         ),
                     ),
                 )
-
-            allow_p2_nonconvex = (
-                context.config.requested_capabilities.concave_polygons
-                or context.config.requested_capabilities.faces_with_holes
-                or context.config.requested_capabilities.multiple_shells
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "convex half-space overlap ambiguity",
+                (
+                    Diagnostic(
+                        code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Overlap polyhedron witness lies on block boundary",
+                    ),
+                ),
             )
-            if not allow_p2_nonconvex:
+
+        center = (overlap_minimum + overlap_maximum) * 0.5
+        first_location = backend.point_in_block(center, system.blocks[first_index], system)
+        second_location = backend.point_in_block(center, system.blocks[second_index], system)
+        if not first_location.is_success or not second_location.is_success:
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "non-convex overlap point-in-block validation",
+                (*first_location.diagnostics, *second_location.diagnostics),
+            )
+        if first_location.value == 1 and second_location.value == 1:
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.FAIL,
+                "strict interior witness point for block overlap",
+                (
+                    Diagnostic(
+                        code="OVERLAPPING_BLOCKS",
+                        severity=Severity.ERROR,
+                        stage="verification.system_checks",
+                        message="Two blocks contain a strict interior witness point",
+                    ),
+                ),
+            )
+
+        allow_p2_nonconvex = (
+            context.config.requested_capabilities.concave_polygons
+            or context.config.requested_capabilities.faces_with_holes
+            or context.config.requested_capabilities.multiple_shells
+        )
+        if not allow_p2_nonconvex:
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "non-convex AABB overlap ambiguity",
+                (
+                    Diagnostic(
+                        code="UNSUPPORTED_GEOMETRY",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Cannot prove non-overlap for non-convex blocks with overlapping bounds",
+                    ),
+                ),
+            )
+
+        self_inter = check_self_intersections(system, context, backend=backend)
+        if self_inter.status != CheckStatus.PASS:
+            return _result(
+                "system.interior_overlaps",
+                self_inter.status,
+                f"prerequisite ({self_inter.check_id})",
+                self_inter.diagnostics,
+            )
+
+        area_tol = context.config.tolerances.degenerate_area_m2
+        first_probes = _block_interior_probes(
+            system.blocks[first_index], system, area_tol, pos_tol, backend
+        )
+        second_probes = _block_interior_probes(
+            system.blocks[second_index], system, area_tol, pos_tol, backend
+        )
+        if not first_probes or not second_probes:
+            return _result(
+                "system.interior_overlaps",
+                CheckStatus.INDETERMINATE,
+                "non-convex interior probe generation",
+                (
+                    Diagnostic(
+                        code="UNCERTAIN_GEOMETRIC_PREDICATE",
+                        severity=Severity.WARNING,
+                        stage="verification.system_checks",
+                        message="Could not generate strict interior probes for non-convex blocks",
+                    ),
+                ),
+            )
+        for probe in first_probes:
+            loc_b = backend.point_in_block(probe, system.blocks[second_index], system)
+            if loc_b.is_success and loc_b.value == 1:
                 return _result(
                     "system.interior_overlaps",
-                    CheckStatus.INDETERMINATE,
-                    "non-convex AABB overlap ambiguity",
+                    CheckStatus.FAIL,
+                    "non-convex interior probe overlap witness",
                     (
                         Diagnostic(
-                            code="UNSUPPORTED_GEOMETRY",
-                            severity=Severity.WARNING,
+                            code="OVERLAPPING_BLOCKS",
+                            severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message="Cannot prove non-overlap for non-convex blocks with overlapping bounds",
+                            message="First block interior probe lies strictly inside second block",
                         ),
                     ),
                 )
-
-            self_inter = check_self_intersections(system, context, backend=backend)
-            if self_inter.status != CheckStatus.PASS:
+        for probe in second_probes:
+            loc_a = backend.point_in_block(probe, system.blocks[first_index], system)
+            if loc_a.is_success and loc_a.value == 1:
                 return _result(
                     "system.interior_overlaps",
-                    self_inter.status,
-                    f"prerequisite ({self_inter.check_id})",
-                    self_inter.diagnostics,
-                )
-
-            area_tol = context.config.tolerances.degenerate_area_m2
-            first_probes = _block_interior_probes(
-                system.blocks[first_index], system, area_tol, pos_tol, backend
-            )
-            second_probes = _block_interior_probes(
-                system.blocks[second_index], system, area_tol, pos_tol, backend
-            )
-            if not first_probes or not second_probes:
-                return _result(
-                    "system.interior_overlaps",
-                    CheckStatus.INDETERMINATE,
-                    "non-convex interior probe generation",
+                    CheckStatus.FAIL,
+                    "non-convex interior probe overlap witness",
                     (
                         Diagnostic(
-                            code="UNCERTAIN_GEOMETRIC_PREDICATE",
-                            severity=Severity.WARNING,
+                            code="OVERLAPPING_BLOCKS",
+                            severity=Severity.ERROR,
                             stage="verification.system_checks",
-                            message="Could not generate strict interior probes for non-convex blocks",
+                            message="Second block interior probe lies strictly inside first block",
                         ),
                     ),
                 )
-            for probe in first_probes:
-                loc_b = backend.point_in_block(probe, system.blocks[second_index], system)
-                if loc_b.is_success and loc_b.value == 1:
-                    return _result(
-                        "system.interior_overlaps",
-                        CheckStatus.FAIL,
-                        "non-convex interior probe overlap witness",
-                        (
-                            Diagnostic(
-                                code="OVERLAPPING_BLOCKS",
-                                severity=Severity.ERROR,
-                                stage="verification.system_checks",
-                                message="First block interior probe lies strictly inside second block",
-                            ),
-                        ),
-                    )
-            for probe in second_probes:
-                loc_a = backend.point_in_block(probe, system.blocks[first_index], system)
-                if loc_a.is_success and loc_a.value == 1:
-                    return _result(
-                        "system.interior_overlaps",
-                        CheckStatus.FAIL,
-                        "non-convex interior probe overlap witness",
-                        (
-                            Diagnostic(
-                                code="OVERLAPPING_BLOCKS",
-                                severity=Severity.ERROR,
-                                stage="verification.system_checks",
-                                message="Second block interior probe lies strictly inside first block",
-                            ),
-                        ),
-                    )
 
     return _result(
         "system.interior_overlaps",
@@ -1669,7 +1689,37 @@ def check_coverage(
 
     region_owners: dict[int, set[int]] = {}
     block_regions: dict[int, set[int]] = {}
+    block_mins: np.ndarray | None = None
+    block_maxs: np.ndarray | None = None
+    use_mlx_coverage_broad_phase = mlx_availability()
+    if use_mlx_coverage_broad_phase:
+        block_bounds: list[tuple[np.ndarray, np.ndarray]] = []
+        for block in system.blocks:
+            bound, bound_failure = _block_shell_bounds(system, block)
+            if bound_failure is not None or bound is None:
+                use_mlx_coverage_broad_phase = False
+                break
+            block_bounds.append(bound)
+        if use_mlx_coverage_broad_phase:
+            block_mins = np.vstack([bound_minimum for bound_minimum, _bound_maximum in block_bounds])
+            block_maxs = np.vstack([bound_maximum for _bound_minimum, bound_maximum in block_bounds])
 
+    centroids = [
+        np.mean(np.vstack(verts), axis=0)
+        for _constraints, verts, _vol, _region_id in refined_cells
+    ]
+    all_candidates: list[list[int]] | None = None
+    if use_mlx_coverage_broad_phase:
+        assert block_mins is not None
+        assert block_maxs is not None
+        all_candidates = batch_points_in_aabb_candidates(
+            np.asarray(centroids, dtype=np.float64),
+            block_mins,
+            block_maxs,
+            margin=max(1e-4, pos_tol),
+        )
+
+    cell_index = 0
     for _constraints, verts, _vol, region_id in refined_cells:
         if context.cancellation.is_cancelled:
             return _result(
@@ -1685,9 +1735,14 @@ def check_coverage(
                     ),
                 ),
             )
-        centroid = np.mean(np.vstack(verts), axis=0)
+        centroid = centroids[cell_index]
         owners: list[int] = []
-        for block in system.blocks:
+        if all_candidates is not None:
+            candidate_indices = all_candidates[cell_index]
+        else:
+            candidate_indices = list(range(len(system.blocks)))
+        for block_index in candidate_indices:
+            block = system.blocks[block_index]
             location = backend.point_in_block(centroid, block, system)
             if location.status == OperationStatus.FAILED:
                 return _result(
@@ -1751,6 +1806,7 @@ def check_coverage(
         owner_id = owners[0]
         region_owners.setdefault(region_id, set()).add(owner_id)
         block_regions.setdefault(owner_id, set()).add(region_id)
+        cell_index += 1
 
     for region_id, owner_ids in region_owners.items():
         if len(owner_ids) != 1:

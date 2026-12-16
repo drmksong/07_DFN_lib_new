@@ -35,6 +35,7 @@ from rockblocks.application.config import (
     Capabilities,
     RunConfig,
     ToleranceConfig,
+    create_fast_verification_profile,
 )
 from rockblocks.application.results import ReconstructionRunResult
 from rockblocks.domain.blocks import ValidatedBlockSystem
@@ -99,7 +100,7 @@ class PaperPipelineManifest:
     result_bundle_directory: Path | None
 
 
-def create_paper_run_config() -> RunConfig:
+def create_paper_run_config(*, fast_verify: bool = False) -> RunConfig:
     """Create the default P4-capable paper pipeline configuration."""
     return RunConfig(
         geometry_backend="python",
@@ -139,10 +140,14 @@ def create_paper_run_config() -> RunConfig:
             maximum_displacement_m=0.0,
             allowed_operation_codes=(),
         ),
-        verification_profile=VerificationProfile(
-            profile_id="paper-p4",
-            required_check_ids=PAPER_VERIFICATION_CHECK_IDS,
-            maximum_reference_cells=10000,
+        verification_profile=(
+            create_fast_verification_profile()
+            if fast_verify
+            else VerificationProfile(
+                profile_id="paper-p4",
+                required_check_ids=PAPER_VERIFICATION_CHECK_IDS,
+                maximum_reference_cells=10000,
+            )
         ),
         save_checkpoints=True,
         maximum_trace_steps=100000,
@@ -600,11 +605,19 @@ def run_paper_experiment(
     occt_excavation: bool = False,
     build_order: str | None = None,
     infinite_joints: bool = False,
+    fast_verify: bool = False,
 ) -> OperationResult[PaperPipelineResult]:
     """Run input -> reconstruction/excavation -> embedding -> metrics -> VTK."""
     input_path = Path(input_path)
     output_directory = Path(output_directory)
     stage_durations: dict[str, float] = {}
+    if fast_verify:
+        config = replace(
+            config,
+            verification_profile=create_fast_verification_profile(
+                config.verification_profile.maximum_reference_cells
+            ),
+        )
 
     if not input_path.is_file():
         return _pipeline_failed(

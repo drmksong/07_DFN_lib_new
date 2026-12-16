@@ -72,6 +72,24 @@ def _sequence_key(
     )
 
 
+_ARRANGEMENT_CACHE: tuple[object, dict, dict, dict] | None = None
+
+
+def _arrangement_lookup(arrangement) -> tuple[dict, dict, dict]:
+    global _ARRANGEMENT_CACHE
+    cached = _ARRANGEMENT_CACHE
+    if cached is not None and cached[0] is arrangement:
+        return cached[1], cached[2], cached[3]
+    face_by_id = {face.face_id: face for face in arrangement.faces}
+    edge_by_id = {edge.edge_id: edge for edge in arrangement.network.edges}
+    vertex_by_id = {
+        vertex.vertex_id: vertex.xyz
+        for vertex in arrangement.network.vertices.vertices
+    }
+    _ARRANGEMENT_CACHE = (arrangement, face_by_id, edge_by_id, vertex_by_id)
+    return face_by_id, edge_by_id, vertex_by_id
+
+
 class EdgeCancellationBucket:
     def __init__(self, network: EdgeNetwork) -> None:
         self.network = network
@@ -92,10 +110,8 @@ class EdgeCancellationBucket:
         face_use: FaceUse,
         arrangement,
     ) -> OperationResult[None]:
-        face = next(
-            (face for face in arrangement.faces if face.face_id == face_use.face_id),
-            None,
-        )
+        face_by_id, _, _ = _arrangement_lookup(arrangement)
+        face = face_by_id.get(face_use.face_id)
         if face is None:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -235,19 +251,13 @@ class BlockTracer:
         face_use: FaceUse,
         arrangement,
     ) -> tuple[EdgeId, ...]:
-        face = next(
-            (face for face in arrangement.faces if face.face_id == face_use.face_id),
-            None,
-        )
+        face_by_id, edge_by_id, _ = _arrangement_lookup(arrangement)
+        face = face_by_id.get(face_use.face_id)
         if face is None:
             return ()
         if face_use.orientation == 1:
             return tuple(face.outer_loop.edge_ids)
 
-        edge_by_id = {
-            edge.edge_id: edge
-            for edge in arrangement.network.edges
-        }
         return tuple(
             edge_by_id[edge_id].reverse_edge_id
             for edge_id in reversed(face.outer_loop.edge_ids)
@@ -258,14 +268,7 @@ class BlockTracer:
         face_use: FaceUse,
         arrangement,
     ) -> tuple[np.ndarray, ...]:
-        edge_by_id = {
-            edge.edge_id: edge
-            for edge in arrangement.network.edges
-        }
-        vertex_by_id = {
-            vertex.vertex_id: vertex.xyz
-            for vertex in arrangement.network.vertices.vertices
-        }
+        _, edge_by_id, vertex_by_id = _arrangement_lookup(arrangement)
         points = []
         for edge_id in BlockTracer._oriented_edge_ids(
             face_use,
@@ -305,14 +308,7 @@ class BlockTracer:
         *,
         use_quantized: bool,
     ) -> tuple:
-        edge_by_id = {
-            edge.edge_id: edge
-            for edge in arrangement.network.edges
-        }
-        vertex_by_id = {
-            vertex.vertex_id: vertex.xyz
-            for vertex in arrangement.network.vertices.vertices
-        }
+        _, edge_by_id, vertex_by_id = _arrangement_lookup(arrangement)
         edge = edge_by_id.get(edge_id)
         if edge is None:
             return ()
@@ -443,18 +439,8 @@ class BlockTracer:
         candidate_normal = BlockTracer._oriented_normal(candidate, arrangement)
         if source_normal is None or candidate_normal is None:
             return None
-        edge = next(
-            (
-                edge
-                for edge in arrangement.network.edges
-                if edge.edge_id == desired_edge_id
-            ),
-            None,
-        )
-        vertex_by_id = {
-            vertex.vertex_id: vertex.xyz
-            for vertex in arrangement.network.vertices.vertices
-        }
+        _, edge_by_id, vertex_by_id = _arrangement_lookup(arrangement)
+        edge = edge_by_id.get(desired_edge_id)
         if edge is None:
             return None
         candidate_direction = (
@@ -529,10 +515,7 @@ class BlockTracer:
                 ),
             )
 
-        faces_by_id = {
-            face.face_id: face
-            for face in arrangement.faces
-        }
+        faces_by_id, _, _ = _arrangement_lookup(arrangement)
 
         angles: list[tuple[float, FaceUse, np.ndarray]] = []
         for candidate in candidates:

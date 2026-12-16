@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from typing import Callable, Mapping
 
@@ -261,9 +262,15 @@ class ReconstructionPipeline:
 
         state.executed_stages.append(stage_name)
         self._emit(context, stage_name, "started", model_revision, {}, None, ())
+        print(f"[reconstruct] {stage_name} ...", file=sys.stderr, flush=True)
         started = time.perf_counter()
         result = call()
         duration = max(0.0, time.perf_counter() - started)
+        print(
+            f"[reconstruct] {stage_name} -> {result.status.value} ({duration:.2f}s)",
+            file=sys.stderr,
+            flush=True,
+        )
 
         if result.is_success and result.value is None:
             result = OperationResult.stop(

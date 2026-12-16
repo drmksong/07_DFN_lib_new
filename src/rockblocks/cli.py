@@ -64,6 +64,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Partition rock mass with infinite joint planes (BSP oracle) before excavation",
     )
     parser.add_argument(
+        "--fast-verify",
+        action="store_true",
+        help="Use the lightweight fast_dev verification profile for development runs",
+    )
+    parser.add_argument(
         "--build-order",
         choices=("joints_then_tunnel", "tunnel_then_joints"),
         default=None,
@@ -105,6 +110,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         occt_excavation=args.occt,
         build_order=args.build_order,
         infinite_joints=args.infinite_joints,
+        fast_verify=args.fast_verify,
     )
     if not result.is_success or result.value is None:
         payload = {

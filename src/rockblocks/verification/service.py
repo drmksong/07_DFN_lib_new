@@ -1,6 +1,7 @@
 """Verification service."""
 
 from collections.abc import Sequence
+from time import perf_counter
 
 from rockblocks.application.context import RunContext
 from rockblocks.domain.blocks import (
@@ -100,6 +101,7 @@ _REVISION_CHECKING_IDS = frozenset(
 class VerificationService:
     def __init__(self, backend: GeometryBackend) -> None:
         self.backend = backend
+        self.check_timings: dict[str, float] = {}
 
     def verify(
         self,
@@ -116,6 +118,7 @@ class VerificationService:
     ) -> VerificationReport:
         checks: list[CheckResult] = []
         executed_results: dict[str, CheckResult] = {}
+        self.check_timings = {}
         revision_mismatch = system.model_revision != working.model_revision
         has_revision_check_in_profile = any(
             cid in _REVISION_CHECKING_IDS for cid in profile.required_check_ids
@@ -260,7 +263,9 @@ class VerificationService:
                 executed_results[check_id] = res
                 continue
 
+            started = perf_counter()
             res = callback()
+            self.check_timings[check_id] = perf_counter() - started
             checks.append(res)
             executed_results[check_id] = res
 

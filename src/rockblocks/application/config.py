@@ -12,6 +12,32 @@ from rockblocks.normalization.policy import NormalizationPolicy
 from rockblocks.repair.policy import RepairPolicy
 
 
+FAST_DEV_VERIFICATION_CHECK_IDS = (
+    "input.source_model",
+    "geometry.incidence",
+    "geometry.self_intersections",
+    "topology.edge_reversals",
+    "topology.shell_closure",
+    "topology.vertex_neighborhoods",
+    "block.volumes",
+    "block.connectedness",
+    "block.shell_orientation",
+    "system.duplicate_blocks",
+    "system.interface_consistency",
+)
+
+
+def create_fast_verification_profile(
+    maximum_reference_cells: int = 10000,
+) -> VerificationProfile:
+    """Create the lightweight development verification profile."""
+    return VerificationProfile(
+        profile_id="fast_dev",
+        required_check_ids=FAST_DEV_VERIFICATION_CHECK_IDS,
+        maximum_reference_cells=maximum_reference_cells,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     analytic_discs: bool

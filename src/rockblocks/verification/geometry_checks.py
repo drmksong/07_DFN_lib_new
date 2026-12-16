@@ -9,6 +9,10 @@ from rockblocks.domain.enums import CheckStatus, OperationStatus, Severity
 from rockblocks.domain.verification import CheckResult
 from rockblocks.domain.working import WorkingModel
 from rockblocks.geometry._triangulation import _triangulate_polygon_3d
+from rockblocks.geometry.backend.mlx_ops import (
+    batch_aabb_overlap_pairs,
+    mlx_availability,
+)
 from rockblocks.geometry.backend.protocol import GeometryBackend
 
 
@@ -885,42 +889,65 @@ def check_self_intersections(
         triangles_by_face,
         key=lambda fid: float(bounds_by_face[fid][0][0]),
     )
-    for first_index, first_id in enumerate(face_ids):
+    face_pair_ids: list[tuple[int, int]]
+    if mlx_availability():
+        face_mins = np.vstack([bounds_by_face[fid][0] for fid in face_ids])
+        face_maxs = np.vstack([bounds_by_face[fid][1] for fid in face_ids])
+        face_pair_indices = batch_aabb_overlap_pairs(
+            face_mins,
+            face_maxs,
+            margin=max(1e-4, margin),
+        )
+        face_pair_ids = [
+            (face_ids[first], face_ids[second])
+            for first, second in face_pair_indices
+        ]
+    else:
+        face_pair_ids = []
+        for first_index, first_id in enumerate(face_ids):
+            min_a, max_a = bounds_by_face[first_id]
+            max_a_x = float(max_a[0]) + margin
+            for second_id in face_ids[first_index + 1 :]:
+                min_b, max_b = bounds_by_face[second_id]
+                if float(min_b[0]) > max_a_x:
+                    break
+                if np.any(max_a + margin < min_b) or np.any(max_b + margin < min_a):
+                    continue
+                face_pair_ids.append((first_id, second_id))
+
+    for first_id, second_id in face_pair_ids:
         min_a, max_a = bounds_by_face[first_id]
+        min_b, max_b = bounds_by_face[second_id]
+        if np.any(max_a + margin < min_b) or np.any(max_b + margin < min_a):
+            continue
         segs_a = segments_by_face[first_id]
         tris_a = triangles_by_face[first_id]
-        max_a_x = float(max_a[0]) + margin
-        for second_id in face_ids[first_index + 1 :]:
-            min_b, max_b = bounds_by_face[second_id]
-            if float(min_b[0]) > max_a_x:
-                break
-            if np.any(max_a + margin < min_b) or np.any(max_b + margin < min_a):
-                continue
-            segs_b = segments_by_face[second_id]
-            for first_triangle in tris_a:
-                for second_triangle in triangles_by_face[second_id]:
-                    if _triangles_intersect_detail(
-                        first_triangle,
-                        second_triangle,
-                        segs_a,
-                        segs_b,
-                        pos_tol=pos_tol,
-                        area_tol=area_tol,
-                        angle_tol=angle_tol,
-                    ):
-                        return CheckResult(
-                            check_id="geometry.self_intersections",
-                            status=CheckStatus.FAIL,
-                            method="face-pair triangle intersection and coplanar overlap check",
-                            diagnostics=(
-                                Diagnostic(
-                                    code="SELF_INTERSECTION",
-                                    severity=Severity.ERROR,
-                                    stage="verification.geometry_checks",
-                                    message="Faces intersect or overlap inconsistently",
-                                ),
+        segs_b = segments_by_face[second_id]
+        tris_b = triangles_by_face[second_id]
+        for first_triangle in tris_a:
+            for second_triangle in tris_b:
+                if _triangles_intersect_detail(
+                    first_triangle,
+                    second_triangle,
+                    segs_a,
+                    segs_b,
+                    pos_tol=pos_tol,
+                    area_tol=area_tol,
+                    angle_tol=angle_tol,
+                ):
+                    return CheckResult(
+                        check_id="geometry.self_intersections",
+                        status=CheckStatus.FAIL,
+                        method="face-pair triangle intersection and coplanar overlap check",
+                        diagnostics=(
+                            Diagnostic(
+                                code="SELF_INTERSECTION",
+                                severity=Severity.ERROR,
+                                stage="verification.geometry_checks",
+                                message="Faces intersect or overlap inconsistently",
                             ),
-                        )
+                        ),
+                    )
 
     return CheckResult(
         check_id="geometry.self_intersections",
