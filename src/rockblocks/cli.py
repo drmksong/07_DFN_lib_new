@@ -63,6 +63,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Partition rock mass with infinite joint planes (BSP oracle) before excavation",
     )
+    extraction_group = parser.add_mutually_exclusive_group()
+    extraction_group.add_argument(
+        "--extraction-mode",
+        choices=("brep", "infinite-merge"),
+        default="brep",
+        help="Candidate block extraction mode (default: brep)",
+    )
+    extraction_group.add_argument(
+        "--infinite-merge",
+        dest="extraction_mode",
+        action="store_const",
+        const="infinite-merge",
+        help="Use finite-extent infinite-joint merge block extraction",
+    )
     parser.add_argument(
         "--fast-verify",
         action="store_true",
@@ -110,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         occt_excavation=args.occt,
         build_order=args.build_order,
         infinite_joints=args.infinite_joints,
+        extraction_mode=args.extraction_mode,
         fast_verify=args.fast_verify,
     )
     if not result.is_success or result.value is None:

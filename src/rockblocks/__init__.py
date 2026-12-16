@@ -83,6 +83,7 @@ from rockblocks.verification.reference_oracle import (
     OraclePlane,
     ReferenceOracle,
     ReferenceOracleResult,
+    build_merged_finite_candidate_system,
     compute_reference_oracle,
 )
 
@@ -135,6 +136,7 @@ __all__ = [
     "OracleConvexCell",
     "ReferenceOracleResult",
     "ReferenceOracle",
+    "build_merged_finite_candidate_system",
     "compute_reference_oracle",
     "PAPER_VERIFICATION_CHECK_IDS",
     "PaperPipelineResult",

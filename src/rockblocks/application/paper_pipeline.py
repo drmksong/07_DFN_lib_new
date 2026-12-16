@@ -593,6 +593,121 @@ def _reconstruct_infinite_joints(
     )
 
 
+def _reconstruct_merged_finite(
+    source: SourceModel,
+    config: RunConfig,
+    *,
+    output_directory: Path,
+    verify_result: bool = True,
+):
+    from rockblocks.api.public import _context, _prepare_backend
+    from rockblocks.application.results import ReconstructionRunResult
+    from rockblocks.domain.blocks import ValidatedBlockSystem
+    from rockblocks.domain.enums import CheckStatus
+    from rockblocks.normalization.service import NormalizationService
+    from rockblocks.topology.interfaces import InterfaceBuilder
+    from rockblocks.verification.reference_oracle import (
+        build_merged_finite_candidate_system,
+    )
+    from rockblocks.verification.service import VerificationService
+
+    context = _context(config, output_directory)
+    backend_res = _prepare_backend(config)
+    if not backend_res.is_success or backend_res.value is None:
+        return ReconstructionRunResult(
+            status=backend_res.status,
+            working_model=None,
+            candidate_system=None,
+            validated_system=None,
+            diagnostics=backend_res.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+    backend = backend_res.value
+    wm_res = NormalizationService(backend).prepare(
+        source,
+        config.normalization_policy,
+        context,
+    )
+    if not wm_res.is_success or wm_res.value is None:
+        return ReconstructionRunResult(
+            status=wm_res.status,
+            working_model=None,
+            candidate_system=None,
+            validated_system=None,
+            diagnostics=wm_res.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+
+    working = wm_res.value
+    candidate = build_merged_finite_candidate_system(
+        working,
+        tolerance=config.tolerances.position_residual_m,
+        volume_tolerance=config.tolerances.degenerate_volume_m3,
+    )
+    interfaces = InterfaceBuilder().build(candidate, working, context)
+    if not interfaces.is_success or interfaces.value is None:
+        return ReconstructionRunResult(
+            status=interfaces.status,
+            working_model=working,
+            candidate_system=candidate,
+            validated_system=None,
+            diagnostics=interfaces.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+    if verify_result:
+        report = VerificationService(backend).verify(
+            candidate,
+            interfaces.value,
+            working,
+            config.verification_profile,
+            context,
+            source_model=source,
+        )
+        if not all(
+            check.status == CheckStatus.PASS
+            for check in report.checks
+        ):
+            failed_diags = tuple(
+                diagnostic
+                for check in report.checks
+                if check.status != CheckStatus.PASS
+                for diagnostic in check.diagnostics
+            )
+            return ReconstructionRunResult(
+                status=OperationStatus.FAILED,
+                working_model=working,
+                candidate_system=candidate,
+                validated_system=None,
+                diagnostics=failed_diags,
+                verification_report_ref=None,
+                run_manifest_ref="manifest.json",
+            )
+        from rockblocks.observability.reporting import write_verification_summary
+
+        report_ref = write_verification_summary(report, context)
+    else:
+        report_ref = "verification_report.json"
+
+    validated = ValidatedBlockSystem(
+        candidate_system=candidate,
+        interfaces=interfaces.value,
+        verification_report_ref=report_ref,
+        verification_profile_id=config.verification_profile.profile_id,
+    )
+    return ReconstructionRunResult(
+        status=OperationStatus.SUCCESS,
+        working_model=working,
+        candidate_system=candidate,
+        validated_system=validated,
+        diagnostics=(),
+        verification_report_ref=report_ref,
+        run_manifest_ref="manifest.json",
+    )
+
+
 def run_paper_experiment(
     input_path: Path,
     config: RunConfig,
@@ -605,6 +720,8 @@ def run_paper_experiment(
     occt_excavation: bool = False,
     build_order: str | None = None,
     infinite_joints: bool = False,
+    extraction_mode: str = "brep",
+    infinite_merge: bool = False,
     fast_verify: bool = False,
 ) -> OperationResult[PaperPipelineResult]:
     """Run input -> reconstruction/excavation -> embedding -> metrics -> VTK."""
@@ -785,10 +902,40 @@ def run_paper_experiment(
         )
     stage_durations["build_order"] = 0.0
 
+    normalized_extraction_mode = str(extraction_mode).strip().lower().replace("_", "-")
+    if infinite_merge and normalized_extraction_mode == "brep":
+        normalized_extraction_mode = "infinite-merge"
+    if normalized_extraction_mode not in {"brep", "infinite-merge"}:
+        return _pipeline_failed(
+            failed_stage="input",
+            status=OperationStatus.FAILED,
+            diagnostics=(
+                Diagnostic(
+                    code="INVALID_EXTRACTION_MODE",
+                    severity=Severity.ERROR,
+                    stage="paper_pipeline.input",
+                    message=f"Unsupported extraction mode: {extraction_mode}",
+                ),
+            ),
+            output_directory=output_directory,
+            source_model=source,
+            reconstruction=None,
+            excavation_sequence=None,
+            embedding=None,
+            stage_durations_s=stage_durations,
+        )
+
     reconstruct_started = perf_counter()
     reconstruction_dir = output_directory / "reconstruct"
     reconstruction = (
-        _reconstruct_infinite_joints(
+        _reconstruct_merged_finite(
+            source,
+            config,
+            output_directory=reconstruction_dir,
+            verify_result=not bool(input_bundle.excavation_requests),
+        )
+        if normalized_extraction_mode == "infinite-merge"
+        else _reconstruct_infinite_joints(
             source,
             config,
             output_directory=reconstruction_dir,

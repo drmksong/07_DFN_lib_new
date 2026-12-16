@@ -142,12 +142,145 @@ def _prepare_backend(
     return OperationResult.ok(backend)
 
 
+def _reconstruct_merged_finite(
+    source: SourceModel,
+    config: RunConfig,
+    *,
+    output_directory: Path,
+    verify_result: bool = True,
+) -> ReconstructionRunResult:
+    from rockblocks.normalization.service import NormalizationService
+    from rockblocks.verification.reference_oracle import (
+        build_merged_finite_candidate_system,
+    )
+
+    context = _context(config, output_directory)
+    backend_res = _prepare_backend(config)
+    if not backend_res.is_success or backend_res.value is None:
+        return ReconstructionRunResult(
+            status=backend_res.status,
+            working_model=None,
+            candidate_system=None,
+            validated_system=None,
+            diagnostics=backend_res.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+    backend = backend_res.value
+    wm_res = NormalizationService(backend).prepare(
+        source,
+        config.normalization_policy,
+        context,
+    )
+    if not wm_res.is_success or wm_res.value is None:
+        return ReconstructionRunResult(
+            status=wm_res.status,
+            working_model=None,
+            candidate_system=None,
+            validated_system=None,
+            diagnostics=wm_res.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+
+    working = wm_res.value
+    candidate = build_merged_finite_candidate_system(
+        working,
+        tolerance=config.tolerances.position_residual_m,
+        volume_tolerance=config.tolerances.degenerate_volume_m3,
+    )
+    interfaces = InterfaceBuilder().build(candidate, working, context)
+    if not interfaces.is_success or interfaces.value is None:
+        return ReconstructionRunResult(
+            status=interfaces.status,
+            working_model=working,
+            candidate_system=candidate,
+            validated_system=None,
+            diagnostics=interfaces.diagnostics,
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+
+    if verify_result:
+        report = VerificationService(backend).verify(
+            candidate,
+            interfaces.value,
+            working,
+            config.verification_profile,
+            context,
+            source_model=source,
+        )
+        if not all(
+            check.status == CheckStatus.PASS
+            for check in report.checks
+        ):
+            failed_diags = tuple(
+                diagnostic
+                for check in report.checks
+                if check.status != CheckStatus.PASS
+                for diagnostic in check.diagnostics
+            )
+            return ReconstructionRunResult(
+                status=OperationStatus.FAILED,
+                working_model=working,
+                candidate_system=candidate,
+                validated_system=None,
+                diagnostics=failed_diags,
+                verification_report_ref=None,
+                run_manifest_ref="manifest.json",
+            )
+        report_ref = write_verification_summary(report, context)
+    else:
+        report_ref = "verification_report.json"
+
+    validated = ValidatedBlockSystem(
+        candidate_system=candidate,
+        interfaces=interfaces.value,
+        verification_report_ref=report_ref,
+        verification_profile_id=config.verification_profile.profile_id,
+    )
+    return ReconstructionRunResult(
+        status=OperationStatus.SUCCESS,
+        working_model=working,
+        candidate_system=candidate,
+        validated_system=validated,
+        diagnostics=(),
+        verification_report_ref=report_ref,
+        run_manifest_ref="manifest.json",
+    )
+
+
 def reconstruct(
     source: SourceModel,
     config: RunConfig,
     *,
     output_directory: Path,
+    extraction_mode: str = "brep",
 ) -> ReconstructionRunResult:
+    normalized_extraction_mode = str(extraction_mode).strip().lower().replace("_", "-")
+    if normalized_extraction_mode not in {"brep", "infinite-merge"}:
+        return ReconstructionRunResult(
+            status=OperationStatus.FAILED,
+            working_model=None,
+            candidate_system=None,
+            validated_system=None,
+            diagnostics=(
+                Diagnostic(
+                    code="INVALID_EXTRACTION_MODE",
+                    severity=Severity.ERROR,
+                    stage="api.reconstruct",
+                    message=f"Unsupported extraction mode: {extraction_mode}",
+                ),
+            ),
+            verification_report_ref=None,
+            run_manifest_ref="manifest.json",
+        )
+    if normalized_extraction_mode == "infinite-merge":
+        return _reconstruct_merged_finite(
+            source,
+            config,
+            output_directory=output_directory,
+        )
     context = _context(config, output_directory)
     backend_result = create_geometry_backend(config)
     if not backend_result.is_success or backend_result.value is None:

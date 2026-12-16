@@ -447,6 +447,7 @@ class FaceTracer:
                 tuple,
                 tuple[tuple[EdgeId, ...], list[np.ndarray], float],
             ] = {}
+            pinched_negative_keys: set[tuple] = set()
             for geometry_key, edge_ids, local_points in traced_loops:
                 edge_id_set = set(edge_ids)
                 if any(edge_by_id[eid].reverse_edge_id in edge_id_set for eid in edge_ids):
@@ -483,6 +484,17 @@ class FaceTracer:
                         b0 = local_points[second]
                         b1 = local_points[(second + 1) % vertex_count]
                         if _segments_intersect_2d(a0, a1, b0, b1, pos_tol):
+                            if signed_area < 0.0:
+                                endpoints_shared = (
+                                    bool(
+                                        np.linalg.norm(a0 - b0) <= pos_tol
+                                        or np.linalg.norm(a0 - b1) <= pos_tol
+                                        or np.linalg.norm(a1 - b0) <= pos_tol
+                                        or np.linalg.norm(a1 - b1) <= pos_tol
+                                    )
+                                )
+                                if endpoints_shared:
+                                    continue
                             return OperationResult.stop(
                                 OperationStatus.FAILED,
                                 diagnostics=(
@@ -509,14 +521,7 @@ class FaceTracer:
                                 ),
                             ),
                         )
-                    return OperationResult.stop(
-                        OperationStatus.UNSUPPORTED,
-                        diagnostics=(
-                            _exterior_complement_diagnostic(
-                                "Negative boundary loop is pinched or non-simple in P0"
-                            ),
-                        ),
-                    )
+                    pinched_negative_keys.add(geometry_key)
 
                 if signed_area > 0.0:
                     if geometry_key in positive_by_geometry:
@@ -618,6 +623,15 @@ class FaceTracer:
                         and _point_in_polygon_2d(sample, pos_pts, pos_tol) == 1
                     ]
                     if enclosing:
+                        if neg_key in pinched_negative_keys:
+                            return OperationResult.stop(
+                                OperationStatus.UNSUPPORTED,
+                                diagnostics=(
+                                    _exterior_complement_diagnostic(
+                                        "Negative boundary loop is pinched or non-simple in P0"
+                                    ),
+                                ),
+                            )
                         enclosing.sort(key=lambda item: item[0])
                         target_key = enclosing[0][1]
                         inner_loops_by_positive.setdefault(target_key, []).append(
