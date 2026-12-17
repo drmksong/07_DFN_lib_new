@@ -1236,6 +1236,7 @@ def check_interior_overlaps(
             for second_index in range(first_index + 1, len(bounds))
         ]
 
+    cached_self_inter: CheckResult | None = None
     for first_index, second_index in block_pairs:
         first_minimum, first_maximum = bounds[first_index]
         second_minimum, second_maximum = bounds[second_index]
@@ -1370,13 +1371,18 @@ def check_interior_overlaps(
                 ),
             )
 
-        self_inter = check_self_intersections(system, context, backend=backend)
-        if self_inter.status != CheckStatus.PASS:
+        if cached_self_inter is None:
+            cached_self_inter = check_self_intersections(
+                system,
+                context,
+                backend=backend,
+            )
+        if cached_self_inter.status != CheckStatus.PASS:
             return _result(
                 "system.interior_overlaps",
-                self_inter.status,
-                f"prerequisite ({self_inter.check_id})",
-                self_inter.diagnostics,
+                cached_self_inter.status,
+                f"prerequisite ({cached_self_inter.check_id})",
+                cached_self_inter.diagnostics,
             )
 
         area_tol = context.config.tolerances.degenerate_area_m2
@@ -1691,18 +1697,30 @@ def check_coverage(
     block_regions: dict[int, set[int]] = {}
     block_mins: np.ndarray | None = None
     block_maxs: np.ndarray | None = None
+    block_bounds: list[tuple[np.ndarray, np.ndarray] | None] = []
+    for block in system.blocks:
+        bound, bound_failure = _block_shell_bounds(system, block)
+        block_bounds.append(bound if bound_failure is None else None)
+
     use_mlx_coverage_broad_phase = mlx_availability()
     if use_mlx_coverage_broad_phase:
-        block_bounds: list[tuple[np.ndarray, np.ndarray]] = []
-        for block in system.blocks:
-            bound, bound_failure = _block_shell_bounds(system, block)
-            if bound_failure is not None or bound is None:
-                use_mlx_coverage_broad_phase = False
-                break
-            block_bounds.append(bound)
+        if any(bound is None for bound in block_bounds):
+            use_mlx_coverage_broad_phase = False
+        else:
+            block_bounds_available = [
+                bound
+                for bound in block_bounds
+                if bound is not None
+            ]
         if use_mlx_coverage_broad_phase:
-            block_mins = np.vstack([bound_minimum for bound_minimum, _bound_maximum in block_bounds])
-            block_maxs = np.vstack([bound_maximum for _bound_minimum, bound_maximum in block_bounds])
+            block_mins = np.vstack([
+                bound_minimum
+                for bound_minimum, _bound_maximum in block_bounds_available
+            ])
+            block_maxs = np.vstack([
+                bound_maximum
+                for _bound_minimum, bound_maximum in block_bounds_available
+            ])
 
     centroids = [
         np.mean(np.vstack(verts), axis=0)
@@ -1743,6 +1761,14 @@ def check_coverage(
             candidate_indices = list(range(len(system.blocks)))
         for block_index in candidate_indices:
             block = system.blocks[block_index]
+            block_bound = block_bounds[block_index]
+            if block_bound is not None:
+                bound_minimum, bound_maximum = block_bound
+                if (
+                    np.any(centroid < bound_minimum - pos_tol)
+                    or np.any(centroid > bound_maximum + pos_tol)
+                ):
+                    continue
             location = backend.point_in_block(centroid, block, system)
             if location.status == OperationStatus.FAILED:
                 return _result(

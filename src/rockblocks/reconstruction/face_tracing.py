@@ -483,6 +483,15 @@ class FaceTracer:
                             continue
                         b0 = local_points[second]
                         b1 = local_points[(second + 1) % vertex_count]
+                        a_min = np.minimum(a0, a1)
+                        a_max = np.maximum(a0, a1)
+                        b_min = np.minimum(b0, b1)
+                        b_max = np.maximum(b0, b1)
+                        if (
+                            np.any(a_max + pos_tol < b_min)
+                            or np.any(b_max + pos_tol < a_min)
+                        ):
+                            continue
                         if _segments_intersect_2d(a0, a1, b0, b1, pos_tol):
                             if signed_area < 0.0:
                                 endpoints_shared = (
@@ -565,6 +574,17 @@ class FaceTracer:
             for first_idx, (first_key, (_, first_pts, first_area)) in enumerate(positive_items):
                 for second_key, (_, second_pts, second_area) in positive_items:
                     if first_key == second_key:
+                        continue
+                    first_points = np.vstack(first_pts)
+                    second_points = np.vstack(second_pts)
+                    first_min = np.min(first_points, axis=0)
+                    first_max = np.max(first_points, axis=0)
+                    second_min = np.min(second_points, axis=0)
+                    second_max = np.max(second_points, axis=0)
+                    if (
+                        np.any(first_max + pos_tol < second_min)
+                        or np.any(second_max + pos_tol < first_min)
+                    ):
                         continue
                     sample = _interior_sample_2d(second_pts, area_tol)
                     if _point_in_polygon_2d(sample, first_pts, pos_tol) == 1 or any(

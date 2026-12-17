@@ -678,9 +678,21 @@ class ShellGrouper:
             contained[shell_id] = ()
 
         normalized_shells = tuple(shells_to_return)
+        shell_aabbs: dict[ShellId, tuple[np.ndarray, np.ndarray]] = {}
+        for shell in normalized_shells:
+            coordinates = self._shell_coordinates(shell, arrangement)
+            if not coordinates:
+                continue
+            points = np.vstack(coordinates)
+            shell_aabbs[shell.shell_id] = (
+                np.min(points, axis=0),
+                np.max(points, axis=0),
+            )
+        aabb_margin = max(epsilon_position, 1e-9)
         for outer in normalized_shells:
             if signed_volume[outer.shell_id] <= 0.0:
                 continue
+            outer_aabb = shell_aabbs.get(outer.shell_id)
             outer_faces = {
                 int(face_use.face_id)
                 for face_use in outer.face_uses
@@ -716,6 +728,16 @@ class ShellGrouper:
                     )
                 if inner.shell_id == outer.shell_id:
                     continue
+                if outer_aabb is not None:
+                    interior_point = np.asarray(
+                        interior_points[inner.shell_id],
+                        dtype=np.float64,
+                    )
+                    if (
+                        np.any(interior_point < outer_aabb[0] - aabb_margin)
+                        or np.any(interior_point > outer_aabb[1] + aabb_margin)
+                    ):
+                        continue
                 inner_faces = {
                     int(face_use.face_id)
                     for face_use in inner.face_uses

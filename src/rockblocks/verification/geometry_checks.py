@@ -667,6 +667,10 @@ def check_self_intersections(
     }
 
     triangles_by_face: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
+    tri_bounds_by_face: dict[
+        int,
+        list[tuple[np.ndarray, np.ndarray]],
+    ] = {}
     segments_by_face: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
     bounds_by_face: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
@@ -880,6 +884,13 @@ def check_self_intersections(
             )
         fid = int(face.face_id)
         triangles_by_face[fid] = triangles
+        tri_bounds_by_face[fid] = [
+            (
+                np.min(np.vstack(triangle), axis=0),
+                np.max(np.vstack(triangle), axis=0),
+            )
+            for triangle in triangles
+        ]
         segments_by_face[fid] = face_segments
         stacked = np.vstack(polygon)
         bounds_by_face[fid] = (np.min(stacked, axis=0), np.max(stacked, axis=0))
@@ -924,8 +935,15 @@ def check_self_intersections(
         tris_a = triangles_by_face[first_id]
         segs_b = segments_by_face[second_id]
         tris_b = triangles_by_face[second_id]
-        for first_triangle in tris_a:
-            for second_triangle in tris_b:
+        tri_bounds_a = tri_bounds_by_face[first_id]
+        tri_bounds_b = tri_bounds_by_face[second_id]
+        for first_triangle, (first_min, first_max) in zip(tris_a, tri_bounds_a):
+            for second_triangle, (second_min, second_max) in zip(tris_b, tri_bounds_b):
+                if (
+                    np.any(first_max + pos_tol < second_min)
+                    or np.any(second_max + pos_tol < first_min)
+                ):
+                    continue
                 if _triangles_intersect_detail(
                     first_triangle,
                     second_triangle,

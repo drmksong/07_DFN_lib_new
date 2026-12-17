@@ -158,51 +158,41 @@
 
 ---
 
-## P5 — 프로파일링 기반 선택적 C++ 백엔드
+## P5 — 방식 A: C++ 코어 백엔드 + 멀티코어 병렬화 + 단일 실행파일 배포
+
+> *(학술 연구 및 빠른 반복 검증에 최적화된 5단계: 연산 병목 코어만 C++20 + OpenMP로 포팅하고, 기존 Python 입출력·VTK·Qt 어댑터 및 pytest 회귀 체계를 유지한 채 단일 실행파일로 패키징한다. 세부 계획: `spec/2026-12-18/Phase5_CPP_Core_Plan.md`)*
 
 **우선 결정**
 
 - 사전 프로파일링 및 포팅 대상 선정 로직 (**필수 선행**)
-  - 대규모 DFN + 굴착 벤치마크 스위트 정의
+  - 대규모 DFN + 굴착 벤치마크 스위트 정의 (`tundemo_204`, `368` 등)
   - 단계별/함수별 실행 시간(`cProfile` / `perf_counter`) 및 호출 빈도·NumPy 오버헤드 측정
   - 정량적 포팅 선정 기준(시간 점유율 임계치, FFI 호출 오버헤드 대비 순이득)으로 핫스팟 확정
-- 이전 범위 (프로파일링 결과로 선정)
-  - 면 쌍 교차, 선분 교차, 측정, 포함 판정 또는 위상 추적 중 병목 구간 확정
+- 이전 범위 (코어 엔진 중심)
+  - `verification` (`check_self_intersections`, `check_interior_overlaps`, `check_system_coverage`), `block_tracing`, `face_tracing`, `shell_grouping`, `reference_oracle` (BSP 분할·병합), `occt_carving` (터널 단면 필터 + OpenMP 멀티코어 굴착)
 - 네이티브 모듈 인터페이스
-  - 배열 소유권
-  - 연속 메모리 요구
-  - 복사·수명 계약
-  - 예외와 진단 변환
+  - `pybind11` / `nanobind` 기반 배열 소유권·연속 메모리·수명 계약 및 예외/진단 변환
 - 의미 동등성 기준
-  - 교차 관계
-  - 위상 연결
-  - 체적 분할
-  - 원본 귀속
-  - 오류 상태
-- 성능 기준
-  - 병목 측정 대상
-  - 기준 하드웨어
-  - 최소 성능 개선 폭
-  - 정확성 검사가 성능과 충돌할 때의 우선순위
-- 빌드 배포 범위
-  - 지원 운영체제
-  - 컴파일러와 빌드 옵션
+  - 교차 관계, 위상 연결, 체적 분할, 원본 귀속, 오류 상태, 허용 오차(tolerances) 100% 보존
+- 빌드·단일 실행파일 배포 범위
+  - 지원 운영체제 (macOS Apple Silicon / Windows / Linux)
   - native 미탑재 시 Python 백엔드 fallback 동작
+  - **PyInstaller / Nuitka** 기반 Python 런타임 + C++ 확장 모듈(`.so`/`.pyd`) + OCCT 포함 단일 실행파일 배포
 
 근거: [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:138), [03_DesignSpec.md](/Users/myungkyusong/Documents/Develop/09. DFN/07_DFN_lib_new/spec/03_DesignSpec.md:4321)
 
 ---
 
-## P6 — 해석기 연동 (DEM/DDA 어댑터, 후속)
+## P6 — 방식 B: 100% 순수 C++ 전체 포팅 및 해석기 연동 (후속, 충분한 공수 확보 후 진행)
 
-> *(개발 중인 외부 해석기 인터페이스 사양 확정 후 착수한다.)*
+> *(방식 A 완료 및 학술 검증 안정화 이후, 충분한 개발 여건·공수가 확보되었을 때 Python 의존성을 완전히 제거한 순수 네이티브 C++ 전체 포팅과 외부 DEM/DDA 해석기 연동을 진행한다. 세부 계획: `spec/2026-12-18/Phase6_Pure_CPP_Solver_Plan.md`)*
 
 **우선 결정**
 
-- 해석기별 compatibility 정책
-- 해석기 어댑터 범위
-  - DEM/DDA 중 우선 대상
-  - 동적 접촉과 초기 인접성의 분리
+- 100% 순수 C++ 전체 포팅 (방식 B)
+  - JSON/DXF 입출력(`nlohmann/json`, `libdxfrw`), 네이티브 OCCT C++ API, VTK/Qt6 C++ 시각화, CMake 크로스플랫폼 빌드 및 C++ 테스트 스위트(Catch2/GTest) 이식
+- 해석기별 compatibility 정책 및 어댑터 범위
+  - DEM/DDA 중 우선 대상, 동적 접촉과 초기 인접성의 분리
   - 절리 패치(`EmbeddedFracturePatch`)·자유면·계보의 해석기 입력 매핑
 
 ---

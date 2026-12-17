@@ -782,13 +782,19 @@ class BlockTracer:
             pairs: list[tuple[float, FaceUse, FaceUse]] = []
             for pos in positives:
                 for neg in negatives:
+                    if pos.face_id == neg.face_id:
+                        continue
                     angle = BlockTracer._candidate_angle(
                         pos,
                         neg,
                         desired_edge_id,
                         arrangement,
                     )
-                    if angle is None or angle <= 0.0:
+                    if (
+                        angle is None
+                        or angle <= angle_tolerance
+                        or (2.0 * math.pi - angle) <= angle_tolerance
+                    ):
                         continue
                     pairs.append((angle, pos, neg))
             pairs.sort(key=lambda item: (0 if find(item[1]) is find(item[2]) else 1, item[0]))
@@ -1123,6 +1129,7 @@ class BlockTracer:
             )
             shell_face_uses: list[FaceUse] = []
             used: set[tuple] = set()
+            used_face_ids: set[FaceId] = set()
             entry_edge_by_use: dict[tuple, EdgeId] = {}
             step = 0
 
@@ -1155,6 +1162,7 @@ class BlockTracer:
 
                 current_key = (current.face_id, current.orientation)
                 used.add(current_key)
+                used_face_ids.add(current.face_id)
                 shell_face_uses.append(current)
                 result = bucket.add_face_use(current, cleanup.arrangement)
                 if not result.is_success:
@@ -1206,10 +1214,7 @@ class BlockTracer:
                         and (
                             allow_multi_pair
                             or candidate.face_id
-                            not in {
-                                face_id
-                                for face_id, _orientation in used
-                            }
+                            not in used_face_ids
                         )
                         and (candidate.face_id, candidate.orientation)
                         != (
@@ -1277,11 +1282,17 @@ class BlockTracer:
                     for face_use in shell_face_uses
                     if face_use != current
                 ]
+                unmatched_base_edges = set(unmatched)
                 for face_use in frontier:
                     oriented_edges = self._oriented_edge_ids(
                         face_use,
                         cleanup.arrangement,
                     )
+                    if not any(
+                        bucket._base_edge_id(edge_id) in unmatched_base_edges
+                        for edge_id in oriented_edges
+                    ):
+                        continue
                     entry_edge = entry_edge_by_use.get(
                         (face_use.face_id, face_use.orientation)
                     )
