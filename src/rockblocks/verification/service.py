@@ -157,10 +157,20 @@ class VerificationService:
             "topology.shell_closure": lambda: check_shell_closure(
                 system,
                 allow_holes=context.config.requested_capabilities.faces_with_holes,
+                allow_pinch_edges=(
+                    context.config.requested_capabilities.multi_surface_edges
+                    or context.config.requested_capabilities.concave_polygons
+                    or context.config.requested_capabilities.multiple_shells
+                ),
             ),
             "topology.vertex_neighborhoods": lambda: check_vertex_neighborhoods(
                 system,
                 allow_holes=context.config.requested_capabilities.faces_with_holes,
+                allow_pinch_edges=(
+                    context.config.requested_capabilities.multi_surface_edges
+                    or context.config.requested_capabilities.concave_polygons
+                    or context.config.requested_capabilities.multiple_shells
+                ),
             ),
             "block.volumes": lambda: check_block_volumes(
                 system, context, backend=self.backend

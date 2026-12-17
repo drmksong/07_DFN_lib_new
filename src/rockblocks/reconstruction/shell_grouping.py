@@ -204,19 +204,27 @@ def _point_inside_original_solid(
     ):
         return False
 
-    direction = np.asarray((1.0, 0.0, 0.0), dtype=np.float64)
-    crossings = 0
-    for first, second, third in triangles:
-        if _ray_intersects_triangle(
-            point,
-            direction,
-            first,
-            second,
-            third,
-            tolerance,
-        ):
-            crossings += 1
-    return bool(crossings % 2 == 1)
+    ray_directions = (
+        np.asarray((0.8944271909999159, 0.35777087639996635, 0.26832815729997476), dtype=np.float64),
+        np.asarray((0.26832815729997476, 0.8944271909999159, 0.35777087639996635), dtype=np.float64),
+        np.asarray((0.35777087639996635, 0.26832815729997476, 0.8944271909999159), dtype=np.float64),
+    )
+    votes = 0
+    for direction in ray_directions:
+        crossings = 0
+        for first, second, third in triangles:
+            if _ray_intersects_triangle(
+                point,
+                direction,
+                first,
+                second,
+                third,
+                tolerance,
+            ):
+                crossings += 1
+        if crossings % 2 == 1:
+            votes += 1
+    return votes >= 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -599,6 +607,15 @@ class ShellGrouper:
 
             signed = float(measured.value.value)
             if abs(signed) <= epsilon_volume:
+                # Residual zero-volume slit shells (all faces are zero-thickness
+                # slivers or the net signed volume is zero) are skipped instead
+                # of aborting the pipeline; the UNCERTAIN stop below still
+                # applies when no valid shell remains.
+                if any(
+                    abs(signed_volume[kept.shell_id]) > epsilon_volume
+                    for kept in shells_to_return
+                ):
+                    continue
                 return OperationResult.stop(
                     OperationStatus.UNCERTAIN,
                     diagnostics=(

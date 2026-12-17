@@ -341,14 +341,21 @@ def check_block_connectedness(
             ),
         )
 
+    allow_pinch_edges = (
+        context.config.requested_capabilities.multi_surface_edges
+        or context.config.requested_capabilities.concave_polygons
+        or context.config.requested_capabilities.multiple_shells
+    )
     for prereq in (
         check_shell_closure(
             system,
             allow_holes=context.config.requested_capabilities.faces_with_holes,
+            allow_pinch_edges=allow_pinch_edges,
         ),
         check_vertex_neighborhoods(
             system,
             allow_holes=context.config.requested_capabilities.faces_with_holes,
+            allow_pinch_edges=allow_pinch_edges,
         ),
         check_self_intersections(system, context, backend=backend),
     ):
@@ -562,10 +569,16 @@ def check_shell_orientation(
             ),
         )
 
+    allow_pinch_edges = (
+        context.config.requested_capabilities.multi_surface_edges
+        or context.config.requested_capabilities.concave_polygons
+        or context.config.requested_capabilities.multiple_shells
+    )
     for prereq in (
         check_shell_closure(
             system,
             allow_holes=context.config.requested_capabilities.faces_with_holes,
+            allow_pinch_edges=allow_pinch_edges,
         ),
         check_self_intersections(system, context, backend=backend),
     ):

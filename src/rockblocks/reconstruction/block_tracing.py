@@ -8,13 +8,14 @@ import numpy as np
 from rockblocks.application.context import RunContext
 from rockblocks.domain.blocks import Shell
 from rockblocks.domain.diagnostics import Diagnostic
-from rockblocks.domain.enums import OperationStatus, Severity
+from rockblocks.domain.enums import BoundaryRole, OperationStatus, Severity
 from rockblocks.domain.ids import EdgeId, FaceId, FaceUseId, ShellId
 from rockblocks.domain.results import OperationResult
 from rockblocks.domain.topology import EdgeNetwork, FacePatch, FaceUse
 from rockblocks.domain.working import WorkingModel
 from rockblocks.geometry.backend.protocol import GeometryBackend
 from rockblocks.reconstruction.face_cleanup import FaceCleanupResult
+from rockblocks.reconstruction.shell_grouping import _point_inside_original_solid
 
 
 def _norm_zero(value: float) -> float:
@@ -91,8 +92,9 @@ def _arrangement_lookup(arrangement) -> tuple[dict, dict, dict]:
 
 
 class EdgeCancellationBucket:
-    def __init__(self, network: EdgeNetwork) -> None:
+    def __init__(self, network: EdgeNetwork, allow_multi_pair: bool = False) -> None:
         self.network = network
+        self._allow_multi_pair = allow_multi_pair
         self._edge_by_id = {edge.edge_id: edge for edge in network.edges}
         self._used_face_uses: set[tuple[FaceId, int]] = set()
         self._pos_sources: dict[EdgeId, list[FaceUse]] = {}
@@ -171,7 +173,20 @@ class EdgeCancellationBucket:
             )
             in_face_signs = seen_in_face.setdefault(base_id, set())
 
-            if same_bucket or sign in in_face_signs:
+            if self._allow_multi_pair:
+                if sign in in_face_signs:
+                    return OperationResult.stop(
+                        OperationStatus.FAILED,
+                        diagnostics=(
+                            Diagnostic(
+                                code="INVALID_EDGE_INCIDENCE",
+                                severity=Severity.ERROR,
+                                stage="reconstruction.edge_cancellation",
+                                message="Duplicate same-direction edge use detected",
+                            ),
+                        ),
+                    )
+            elif same_bucket or sign in in_face_signs:
                 if opp_bucket or (-sign) in in_face_signs:
                     return OperationResult.stop(
                         OperationStatus.UNSUPPORTED,
@@ -220,6 +235,12 @@ class EdgeCancellationBucket:
         if self.unmatched_uses():
             return False
         all_edges = set(self._pos_sources) | set(self._neg_sources)
+        if self._allow_multi_pair:
+            return all(
+                len(self._pos_sources.get(edge_id, ())) >= 1
+                and len(self._neg_sources.get(edge_id, ())) >= 1
+                for edge_id in all_edges
+            )
         return all(
             len(self._pos_sources.get(edge_id, ())) == 1
             and len(self._neg_sources.get(edge_id, ())) == 1
@@ -233,10 +254,10 @@ class EdgeCancellationBucket:
 
     def unmatched_source(self, edge_id: EdgeId) -> FaceUse | None:
         balance = self._balance.get(edge_id, 0)
-        if balance == 1:
+        if balance > 0:
             sources = self._pos_sources.get(edge_id, ())
             return sources[-1] if sources else None
-        if balance == -1:
+        if balance < 0:
             sources = self._neg_sources.get(edge_id, ())
             return sources[-1] if sources else None
         return None
@@ -696,6 +717,102 @@ class BlockTracer:
             )
         return OperationResult.ok(candidate)
 
+    @staticmethod
+    def _split_pinched_shell_uses(
+        cleaned_uses: list[FaceUse],
+        arrangement,
+        angle_tolerance: float,
+    ) -> list[list[FaceUse]]:
+        """Split cleaned face uses into minimal closed-shell components.
+
+        Ordinary edges (one ``+`` and one ``-`` use) join their two uses into
+        the same component. Pinch edges carrying two or more ``+``/``-`` pairs
+        are matched 1:1 by the smallest positive rotation angle so that each
+        pair stays within its own closed component.
+        """
+        face_by_id, edge_by_id, _ = _arrangement_lookup(arrangement)
+        uses_by_base_edge: dict[EdgeId, list[tuple[FaceUse, int]]] = {}
+        for fu in cleaned_uses:
+            face = face_by_id.get(fu.face_id)
+            if face is None:
+                continue
+            for edge_id in face.outer_loop.edge_ids:
+                edge = edge_by_id.get(edge_id)
+                if edge is None:
+                    continue
+                base_id = min(int(edge_id), int(edge.reverse_edge_id))
+                sign = fu.orientation
+                if int(edge_id) != base_id:
+                    sign = -sign
+                uses_by_base_edge.setdefault(
+                    EdgeId(base_id), []
+                ).append((fu, sign))
+
+        parent: dict[FaceUse, FaceUse] = {fu: fu for fu in cleaned_uses}
+
+        def find(fu: FaceUse) -> FaceUse:
+            root = fu
+            while parent[root] is not root:
+                root = parent[root]
+            while parent[fu] is not root:
+                parent[fu], fu = root, parent[fu]
+            return root
+
+        def union(first: FaceUse, second: FaceUse) -> None:
+            root_first = find(first)
+            root_second = find(second)
+            if root_first is not root_second:
+                parent[root_second] = root_first
+
+        pinch_edges: list[tuple[EdgeId, list[FaceUse], list[FaceUse]]] = []
+        for base_id, entries in uses_by_base_edge.items():
+            positives = [fu for fu, sign in entries if sign > 0]
+            negatives = [fu for fu, sign in entries if sign < 0]
+            if len(positives) <= 1 and len(negatives) <= 1:
+                for fu in positives:
+                    for neg in negatives:
+                        union(fu, neg)
+            else:
+                pinch_edges.append((base_id, positives, negatives))
+
+        for base_id, positives, negatives in pinch_edges:
+            # Pinch edge: match each positive use with the negative use giving
+            # the smallest positive rotation angle (> 0), greedily by angle.
+            desired_edge_id = edge_by_id[EdgeId(base_id)].reverse_edge_id
+            pairs: list[tuple[float, FaceUse, FaceUse]] = []
+            for pos in positives:
+                for neg in negatives:
+                    angle = BlockTracer._candidate_angle(
+                        pos,
+                        neg,
+                        desired_edge_id,
+                        arrangement,
+                    )
+                    if angle is None or angle <= 0.0:
+                        continue
+                    pairs.append((angle, pos, neg))
+            pairs.sort(key=lambda item: (0 if find(item[1]) is find(item[2]) else 1, item[0]))
+            matched_pos: set[FaceUse] = set()
+            matched_neg: set[FaceUse] = set()
+            for angle, pos, neg in pairs:
+                if pos in matched_pos or neg in matched_neg:
+                    continue
+                matched_pos.add(pos)
+                matched_neg.add(neg)
+                union(pos, neg)
+            # Fallback: keep unmatched uses connected so no face use is lost.
+            for fu in positives:
+                if fu not in matched_pos and negatives:
+                    union(fu, negatives[0])
+            for neg in negatives:
+                if neg not in matched_neg and positives:
+                    union(positives[0], neg)
+
+        components: dict[FaceUse, list[FaceUse]] = {}
+        for fu in cleaned_uses:
+            components.setdefault(find(fu), []).append(fu)
+        return list(components.values())
+
     def trace_shells(
         self,
         cleanup: FaceCleanupResult,
@@ -732,6 +849,60 @@ class BlockTracer:
             for face in cleanup.arrangement.faces
             if face.face_id in cleanup.active_face_ids
         ]
+
+        # Exclude exterior joint-pocket faces whose outer-loop centroid lies
+        # outside the original solid. Faces on ORIGINAL_EXTERIOR boundary
+        # surfaces are always kept, and the filter is skipped entirely when
+        # the working model provides no usable exterior surfaces so that
+        # active_faces can never become empty here.
+        exterior_surfaces = [
+            surface
+            for surface in working.surfaces
+            if BoundaryRole.ORIGINAL_EXTERIOR in surface.boundary_roles
+        ]
+        exterior_surface_ids = {
+            surface.surface_id for surface in exterior_surfaces
+        }
+        if exterior_surfaces:
+            _, pocket_edge_by_id, pocket_vertex_by_id = _arrangement_lookup(
+                cleanup.arrangement
+            )
+            pocket_tolerance_m = 1e-5
+            ext_face_pts = [
+                pocket_vertex_by_id[pocket_edge_by_id[eid].start_vertex_id]
+                for f in active_faces
+                if exterior_surface_ids.intersection(f.support_surface_ids)
+                for eid in f.outer_loop.edge_ids
+                if eid in pocket_edge_by_id
+                and pocket_edge_by_id[eid].start_vertex_id in pocket_vertex_by_id
+            ]
+            if ext_face_pts:
+                ext_arr = np.asarray(ext_face_pts, dtype=np.float64)
+                ext_min = np.min(ext_arr, axis=0) - pocket_tolerance_m
+                ext_max = np.max(ext_arr, axis=0) + pocket_tolerance_m
+                kept_faces = []
+                for face in active_faces:
+                    if exterior_surface_ids.intersection(
+                        face.support_surface_ids
+                    ):
+                        kept_faces.append(face)
+                        continue
+                    points = [
+                        pocket_vertex_by_id[pocket_edge_by_id[edge_id].start_vertex_id]
+                        for edge_id in face.outer_loop.edge_ids
+                        if edge_id in pocket_edge_by_id
+                        and pocket_edge_by_id[edge_id].start_vertex_id
+                        in pocket_vertex_by_id
+                    ]
+                    if not points:
+                        kept_faces.append(face)
+                        continue
+                    centroid = np.mean(np.asarray(points), axis=0)
+                    if np.all(centroid >= ext_min) and np.all(centroid <= ext_max):
+                        kept_faces.append(face)
+                if kept_faces:
+                    active_faces = kept_faces
+
         if not active_faces:
             return OperationResult.stop(
                 OperationStatus.FAILED,
@@ -745,10 +916,55 @@ class BlockTracer:
                 ),
             )
 
+        caps = (
+            context.config.requested_capabilities
+            if context is not None
+            else None
+        )
+        allow_multi_pair = bool(
+            caps is not None
+            and (
+                getattr(caps, "multi_surface_edges", False)
+                or getattr(caps, "concave_polygons", False)
+                or getattr(caps, "multiple_shells", False)
+            )
+        )
+        solid_center = None
+        if allow_multi_pair and exterior_surfaces:
+            ext_pts = [
+                pocket_vertex_by_id[pocket_edge_by_id[eid].start_vertex_id]
+                for f in active_faces
+                if exterior_surface_ids.intersection(f.support_surface_ids)
+                for eid in f.outer_loop.edge_ids
+                if eid in pocket_edge_by_id
+                and pocket_edge_by_id[eid].start_vertex_id in pocket_vertex_by_id
+            ]
+            if ext_pts:
+                solid_center = np.mean(np.asarray(ext_pts), axis=0)
         remaining: dict[tuple, FaceUse] = {}
         face_use_index = 0
         for face in active_faces:
+            is_ext_face = bool(
+                exterior_surface_ids.intersection(face.support_surface_ids)
+            )
+            p0 = None
+            if solid_center is not None and is_ext_face and face.outer_loop.edge_ids:
+                eid0 = face.outer_loop.edge_ids[0]
+                if eid0 in pocket_edge_by_id:
+                    vid0 = pocket_edge_by_id[eid0].start_vertex_id
+                    p0 = pocket_vertex_by_id.get(vid0)
             for orientation in (-1, 1):
+                if p0 is not None and solid_center is not None:
+                    n_vec = self._oriented_normal(
+                        FaceUse(
+                            face_use_id=FaceUseId(0),
+                            face_id=face.face_id,
+                            orientation=orientation,
+                        ),
+                        cleanup.arrangement,
+                    )
+                    if n_vec is not None and float(np.dot(p0 - solid_center, n_vec)) < 0.0:
+                        continue
                 face_use = FaceUse(
                     face_use_id=FaceUseId(face_use_index),
                     face_id=face.face_id,
@@ -888,7 +1104,23 @@ class BlockTracer:
                     ),
                 )
             current = minimum_face_uses[0]
-            bucket = EdgeCancellationBucket(cleanup.arrangement.network)
+            caps = (
+                context.config.requested_capabilities
+                if context is not None
+                else None
+            )
+            allow_multi_pair = bool(
+                caps is not None
+                and (
+                    getattr(caps, "multi_surface_edges", False)
+                    or getattr(caps, "concave_polygons", False)
+                    or getattr(caps, "multiple_shells", False)
+                )
+            )
+            bucket = EdgeCancellationBucket(
+                cleanup.arrangement.network,
+                allow_multi_pair=allow_multi_pair,
+            )
             shell_face_uses: list[FaceUse] = []
             used: set[tuple] = set()
             entry_edge_by_use: dict[tuple, EdgeId] = {}
@@ -941,7 +1173,7 @@ class BlockTracer:
                     ],
                 ] = {}
                 for base_edge_id, balance in unmatched.items():
-                    if abs(balance) != 1:
+                    if not allow_multi_pair and abs(balance) != 1:
                         return OperationResult.stop(
                             OperationStatus.UNSUPPORTED,
                             diagnostics=(
@@ -953,6 +1185,8 @@ class BlockTracer:
                                 ),
                             ),
                         )
+                    if allow_multi_pair and abs(balance) < 1:
+                        continue
                     current_edge = edge_by_id[base_edge_id]
                     desired_edge_id = (
                         current_edge.reverse_edge_id
@@ -969,17 +1203,39 @@ class BlockTracer:
                         in remaining
                         and (candidate.face_id, candidate.orientation)
                         not in used
-                        and candidate.face_id
-                        not in {
-                            face_id
-                            for face_id, _orientation in used
-                        }
+                        and (
+                            allow_multi_pair
+                            or candidate.face_id
+                            not in {
+                                face_id
+                                for face_id, _orientation in used
+                            }
+                        )
                         and (candidate.face_id, candidate.orientation)
                         != (
                             current.face_id,
                             -current.orientation,
                         )
                     ]
+                    if allow_multi_pair and not candidates:
+                        # Fallback: allow the immediate reverse use of the
+                        # current face (internal slit opposite side).
+                        candidates = [
+                            candidate
+                            for candidate in candidates_by_edge.get(
+                                desired_edge_id,
+                                (),
+                            )
+                            if (candidate.face_id, candidate.orientation)
+                            in remaining
+                            and (candidate.face_id, candidate.orientation)
+                            not in used
+                            and (candidate.face_id, candidate.orientation)
+                            == (
+                                current.face_id,
+                                -current.orientation,
+                            )
+                        ]
                     if not candidates:
                         return OperationResult.stop(
                             OperationStatus.FAILED,
@@ -1139,22 +1395,65 @@ class BlockTracer:
                     (face_use.face_id, face_use.orientation),
                     None,
                 )
-            next_shell_index = len(shells)
-            shells.append(
-                Shell(
-                    shell_id=ShellId(next_shell_index),
-                    face_uses=tuple(
-                        FaceUse(
-                            face_use_id=FaceUseId(
-                                output_face_use_index + index
-                            ),
-                            face_id=face_use.face_id,
-                            orientation=face_use.orientation,
-                        )
-                        for index, face_use in enumerate(shell_face_uses)
-                    ),
+            if allow_multi_pair:
+                # Split into minimal closed-shell components BEFORE stripping
+                # internal slit pairs so that shared joint walls between
+                # distinct pinched blocks are preserved.
+                components = self._split_pinched_shell_uses(
+                    shell_face_uses,
+                    cleanup.arrangement,
+                    angle_tolerance,
                 )
-            )
-            output_face_use_index += len(shell_face_uses)
+                for raw_component in components:
+                    orientations_by_face: dict[FaceId, set[int]] = {}
+                    for fu in raw_component:
+                        orientations_by_face.setdefault(
+                            fu.face_id, set()
+                        ).add(fu.orientation)
+                    slit_face_ids = {
+                        fid
+                        for fid, oris in orientations_by_face.items()
+                        if -1 in oris and 1 in oris
+                    }
+                    component_uses = [
+                        fu
+                        for fu in raw_component
+                        if fu.face_id not in slit_face_ids
+                    ]
+                    if not component_uses:
+                        continue
+                    next_shell_index = len(shells)
+                    shells.append(
+                        Shell(
+                            shell_id=ShellId(next_shell_index),
+                            face_uses=tuple(
+                                FaceUse(
+                                    face_use_id=FaceUseId(idx),
+                                    face_id=face_use.face_id,
+                                    orientation=face_use.orientation,
+                                )
+                                for idx, face_use in enumerate(component_uses)
+                            ),
+                        )
+                    )
+                    output_face_use_index += len(component_uses)
+            else:
+                next_shell_index = len(shells)
+                shells.append(
+                    Shell(
+                        shell_id=ShellId(next_shell_index),
+                        face_uses=tuple(
+                            FaceUse(
+                                face_use_id=FaceUseId(
+                                    output_face_use_index + index
+                                ),
+                                face_id=face_use.face_id,
+                                orientation=face_use.orientation,
+                            )
+                            for index, face_use in enumerate(shell_face_uses)
+                        ),
+                    )
+                )
+                output_face_use_index += len(shell_face_uses)
 
         return OperationResult.ok(tuple(shells))

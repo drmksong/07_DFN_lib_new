@@ -78,6 +78,7 @@ def check_shell_closure(
     system: CandidateBlockSystem,
     *,
     allow_holes: bool = False,
+    allow_pinch_edges: bool = False,
 ) -> CheckResult:
     reversals = check_edge_reversals(system.arrangement.network)
     if reversals.status != CheckStatus.PASS:
@@ -221,7 +222,14 @@ def check_shell_closure(
                         sign = -sign
                     uses[base_id] = uses.get(base_id, 0) + 1
                     balances[base_id] = balances.get(base_id, 0) + sign
-        if not uses or any(count != 2 for count in uses.values()) or any(
+        # With pinch/slit capabilities enabled, concave pinch edges may carry
+        # more than two uses (e.g. count == 4 with balance == 0); only fail on
+        # missing (count < 2) or odd (count % 2 != 0) uses. The direction
+        # balance check always applies. The default P0 profile keeps count == 2.
+        if not uses or any(
+            (count < 2 or count % 2 != 0) if allow_pinch_edges else count != 2
+            for count in uses.values()
+        ) or any(
             balance != 0 for balance in balances.values()
         ):
             return CheckResult(
@@ -288,10 +296,12 @@ def check_vertex_neighborhoods(
     system: CandidateBlockSystem,
     *,
     allow_holes: bool = False,
+    allow_pinch_edges: bool = False,
 ) -> CheckResult:
     closure = check_shell_closure(
         system,
         allow_holes=allow_holes,
+        allow_pinch_edges=allow_pinch_edges,
     )
     if closure.status != CheckStatus.PASS:
         return CheckResult(
@@ -337,22 +347,46 @@ def check_vertex_neighborhoods(
                 for face_index in face_indices
             }
             for f_indices in vertex_edge_faces[vertex_id].values():
-                if len(f_indices) != 2 or f_indices[0] == f_indices[1]:
-                    return CheckResult(
-                        check_id="topology.vertex_neighborhoods",
-                        status=CheckStatus.FAIL,
-                        method="vertex incident edge manifoldness",
-                        diagnostics=(
-                            Diagnostic(
-                                code="NONMANIFOLD_BOUNDARY",
-                                severity=Severity.ERROR,
-                                stage="verification.topology_checks",
-                                message=f"Vertex {vertex_id} has non-manifold incident edge",
+                if allow_pinch_edges:
+                    if len(f_indices) < 2 or len(f_indices) % 2 != 0:
+                        return CheckResult(
+                            check_id="topology.vertex_neighborhoods",
+                            status=CheckStatus.FAIL,
+                            method="vertex incident edge manifoldness",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="NONMANIFOLD_BOUNDARY",
+                                    severity=Severity.ERROR,
+                                    stage="verification.topology_checks",
+                                    message=f"Vertex {vertex_id} has non-manifold incident edge",
+                                ),
                             ),
-                        ),
-                    )
-                link[f_indices[0]].append(f_indices[1])
-                link[f_indices[1]].append(f_indices[0])
+                        )
+                    if len(f_indices) == 2 and f_indices[0] != f_indices[1]:
+                        link[f_indices[0]].append(f_indices[1])
+                        link[f_indices[1]].append(f_indices[0])
+                    else:
+                        for i in range(0, len(f_indices), 2):
+                            a, b = f_indices[i], f_indices[i + 1]
+                            link[a].append(b)
+                            link[b].append(a)
+                else:
+                    if len(f_indices) != 2 or f_indices[0] == f_indices[1]:
+                        return CheckResult(
+                            check_id="topology.vertex_neighborhoods",
+                            status=CheckStatus.FAIL,
+                            method="vertex incident edge manifoldness",
+                            diagnostics=(
+                                Diagnostic(
+                                    code="NONMANIFOLD_BOUNDARY",
+                                    severity=Severity.ERROR,
+                                    stage="verification.topology_checks",
+                                    message=f"Vertex {vertex_id} has non-manifold incident edge",
+                                ),
+                            ),
+                        )
+                    link[f_indices[0]].append(f_indices[1])
+                    link[f_indices[1]].append(f_indices[0])
 
             collinear_degree_two = _is_collinear_degree_two_split(
                 vertex_id,
@@ -360,7 +394,10 @@ def check_vertex_neighborhoods(
                 vertex_by_id,
                 link,
             )
-            if len(link) < 3 and not collinear_degree_two:
+            if len(link) < 3 and not collinear_degree_two and not (
+                allow_pinch_edges
+                and all(len(nbrs) >= 2 and len(nbrs) % 2 == 0 for nbrs in link.values())
+            ):
                 return CheckResult(
                     check_id="topology.vertex_neighborhoods",
                     status=CheckStatus.FAIL,
@@ -374,7 +411,10 @@ def check_vertex_neighborhoods(
                         ),
                     ),
                 )
-            if len(link) >= 3 and any(len(nbrs) != 2 for nbrs in link.values()):
+            if len(link) >= 3 and any(
+                (len(nbrs) < 2 or len(nbrs) % 2 != 0) if allow_pinch_edges else len(nbrs) != 2
+                for nbrs in link.values()
+            ):
                 return CheckResult(
                     check_id="topology.vertex_neighborhoods",
                     status=CheckStatus.FAIL,
@@ -398,7 +438,7 @@ def check_vertex_neighborhoods(
                     if nbr not in visited:
                         visited.add(nbr)
                         queue.append(nbr)
-            if len(visited) != len(link):
+            if not allow_pinch_edges and len(visited) != len(link):
                 return CheckResult(
                     check_id="topology.vertex_neighborhoods",
                     status=CheckStatus.FAIL,
