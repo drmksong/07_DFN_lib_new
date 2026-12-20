@@ -47,7 +47,7 @@ def _block_volumes(system, config, tmp_dir: Path) -> list[float]:
     return sorted(out)
 
 
-@pytest.mark.parametrize("case_id", ("T00", "T01", "T02", "T03", "T04", "T05"))
+@pytest.mark.parametrize("case_id", ("T00", "T01", "T02", "T03", "T04", "T05", "T06"))
 def test_m2_method1_merged_finite_matches_method2_brep(
     tmp_path: Path,
     case_id: str,
@@ -90,7 +90,7 @@ def test_m2_method1_merged_finite_matches_method2_brep(
     assert len(cs_m1.blocks) == len(recon.candidate_system.blocks)
     vols_m1 = _block_volumes(cs_m1, cfg, tmp_path / f"{case_id}_v1")
     vols_m2 = _block_volumes(recon.candidate_system, cfg, tmp_path / f"{case_id}_v2")
-    assert vols_m1 == pytest.approx(vols_m2, rel=1e-6, abs=1e-6)
+    assert vols_m1 == pytest.approx(vols_m2, rel=1e-6, abs=1e-9)
 
 
 def test_m2_tundemo_204_merged_finite_matches_oracle_count_and_interfaces(

@@ -161,7 +161,7 @@ def _total_interface_area(recon, config) -> float:
     return total
 
 
-@pytest.mark.parametrize("case_id", ("T00", "T01", "T02", "T03", "T04", "T05"))
+@pytest.mark.parametrize("case_id", ("T00", "T01", "T02", "T03", "T04", "T05", "T06"))
 def test_m3_reconstruct_method1_matches_method2_counts_volumes_and_interface_area(
     tmp_path: Path,
     case_id: str,
@@ -190,7 +190,7 @@ def test_m3_reconstruct_method1_matches_method2_counts_volumes_and_interface_are
     assert _block_volumes(res_m1, cfg) == pytest.approx(
         _block_volumes(res_m2, cfg),
         rel=1e-6,
-        abs=1e-6,
+        abs=1e-9,
     )
     assert _total_interface_area(res_m1, cfg) == pytest.approx(
         _total_interface_area(res_m2, cfg),
@@ -201,7 +201,7 @@ def test_m3_reconstruct_method1_matches_method2_counts_volumes_and_interface_are
     sigs_m2 = _block_geometry_signatures(res_m2, cfg)
     assert len(sigs_m1) == len(sigs_m2)
     for (v1, c1, b1, a1), (v2, c2, b2, a2) in zip(sigs_m1, sigs_m2, strict=True):
-        assert v1 == pytest.approx(v2, rel=1e-6, abs=1e-6)
+        assert v1 == pytest.approx(v2, rel=1e-6, abs=1e-9)
         assert c1 == pytest.approx(c2, rel=1e-6, abs=1e-6)
         assert b1 == pytest.approx(b2, rel=1e-6, abs=1e-6)
         assert a1 == pytest.approx(a2, rel=1e-6, abs=1e-6)

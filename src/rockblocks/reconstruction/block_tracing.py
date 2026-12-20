@@ -1201,6 +1201,9 @@ class BlockTracer:
                         if balance > 0
                         else base_edge_id
                     )
+                    source_face_use = (
+                        bucket.unmatched_source(base_edge_id) or current
+                    )
                     candidates = [
                         candidate
                         for candidate in candidates_by_edge.get(
@@ -1221,10 +1224,23 @@ class BlockTracer:
                             current.face_id,
                             -current.orientation,
                         )
+                        and (candidate.face_id, candidate.orientation)
+                        != (
+                            source_face_use.face_id,
+                            -source_face_use.orientation,
+                        )
                     ]
                     if allow_multi_pair and not candidates:
-                        # Fallback: allow the immediate reverse use of the
-                        # current face (internal slit opposite side).
+                        reverse_face_uses = {
+                            (
+                                current.face_id,
+                                -current.orientation,
+                            ),
+                            (
+                                source_face_use.face_id,
+                                -source_face_use.orientation,
+                            ),
+                        }
                         candidates = [
                             candidate
                             for candidate in candidates_by_edge.get(
@@ -1236,10 +1252,7 @@ class BlockTracer:
                             and (candidate.face_id, candidate.orientation)
                             not in used
                             and (candidate.face_id, candidate.orientation)
-                            == (
-                                current.face_id,
-                                -current.orientation,
-                            )
+                            in reverse_face_uses
                         ]
                     if not candidates:
                         return OperationResult.stop(
@@ -1253,9 +1266,6 @@ class BlockTracer:
                                 ),
                             ),
                         )
-                    source_face_use = (
-                        bucket.unmatched_source(base_edge_id) or current
-                    )
                     edge_options[base_edge_id] = (
                         desired_edge_id,
                         source_face_use,

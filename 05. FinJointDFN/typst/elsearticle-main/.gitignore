@@ -1,0 +1,6 @@
+.DS_Store
+.github
+/test/latex
+justfile
+/scripts
+devnotes.md
