@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="465.84pt" height="342.00pt" viewBox="0 0 465.84 342.00">
+<defs>
+<marker id="arr-navy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.8" markerHeight="4.8" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#111827"/></marker>
+<marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.8" markerHeight="4.8" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2B6CB0"/></marker>
+<marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.8" markerHeight="4.8" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1B8A8A"/></marker>
+<marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.8" markerHeight="4.8" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2F855A"/></marker>
+<marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.8" markerHeight="4.8" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#DC2626"/></marker>
+</defs>
+<rect x="0" y="0" width="465.84" height="342.00" fill="#FFFFFF"/>
+<rect x="4" y="4" width="457.84" height="35" rx="4" fill="#F7F9FC" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="12" y="9.5" width="188" height="24" rx="3" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="0.9"/>
+<text x="106" y="19.8" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#1E4E8C" text-anchor="middle">Unapproved CandidateBlockSystem</text>
+<text x="106" y="28.8" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="600" fill="#4B5563" text-anchor="middle">Produced by Method 2 (B-Rep) or Method 1 (Direct)</text>
+<line x1="204" y1="21.5" x2="224" y2="21.5" stroke="#111827" stroke-width="1.3" marker-end="url(#arr-navy)"/>
+<rect x="228" y="9.5" width="226" height="24" rx="3" fill="#E4EDF7" stroke="#2B3E50" stroke-width="0.9"/>
+<text x="341" y="19.8" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#111827" text-anchor="middle">VerificationService — Profile Selection</text>
+<text x="341" y="28.8" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="600" fill="#1E4E8C" text-anchor="middle">paper-p4 (14 required checks)  |  fast_dev (11 dev checks)</text>
+<line x1="232.92" y1="39" x2="232.92" y2="48" stroke="#7B8B9E" stroke-width="1.1" marker-end="url(#arr-navy)"/>
+<rect x="4.00" y="50.00" width="226.00" height="92.00" rx="4" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="1.0"/>
+<path d="M 8.00 50.00 H 226.00 Q 230.00 50.00 230.00 54.00 V 69.00 H 4.00 V 54.00 Q 4.00 50.00 8.00 50.00 Z" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.0"/>
+<text x="12.00" y="62.80" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#1E4E8C">Pillar 1 — Input &amp; Geometry Integrity (3 checks)</text>
+<rect x="11.0" y="75.0" width="82.0" height="60.0" rx="3" fill="#F3F8FE" stroke="#BFDBFE" stroke-width="0.7"/>
+<polygon points="21.0,93.0 45.0,85.0 59.0,99.0 47.0,119.0 23.0,113.0" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.1"/>
+<circle cx="21.0" cy="93.0" r="1.8" fill="#111827"/>
+<circle cx="45.0" cy="85.0" r="1.8" fill="#111827"/>
+<circle cx="59.0" cy="99.0" r="1.8" fill="#111827"/>
+<circle cx="47.0" cy="119.0" r="1.8" fill="#111827"/>
+<circle cx="23.0" cy="113.0" r="1.8" fill="#111827"/>
+<circle cx="39.0" cy="102.0" r="6" fill="#ECFDF5" stroke="#2F855A" stroke-width="0.9"/>
+<path d="M 36.0 102.0 L 38.2 104.5 L 42.5 99.5" fill="none" stroke="#166534" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="67.0,89.0 85.0,103.0 85.0,89.0 67.0,103.0" fill="#FEE2E2" stroke="#DC2626" stroke-width="0.9"/>
+<circle cx="76.0" cy="96.0" r="1.9" fill="#991B1B"/>
+<text x="76.0" y="112.0" font-family="Arial, Helvetica, sans-serif" font-size="4.6" font-weight="700" fill="#991B1B" text-anchor="middle">Rejected</text>
+<text x="52.0" y="129.5" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#1E4E8C" text-anchor="middle">Valid V–E–F &amp; No Crossings</text>
+<text x="100.00" y="86.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• input.source_model</text>
+<text x="107.00" y="94.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Canonical schema &amp; bounds</text>
+<text x="100.00" y="106.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• geometry.incidence</text>
+<text x="107.00" y="114.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Consistent vertex–edge–face</text>
+<text x="100.00" y="126.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• geometry.self_intersections</text>
+<text x="107.00" y="134.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Zero face self-crossings</text>
+<rect x="235.84" y="50.00" width="226.00" height="92.00" rx="4" fill="#FFFFFF" stroke="#1B8A8A" stroke-width="1.0"/>
+<path d="M 239.84 50.00 H 457.84 Q 461.84 50.00 461.84 54.00 V 69.00 H 235.84 V 54.00 Q 235.84 50.00 239.84 50.00 Z" fill="#DCF2F2" stroke="#1B8A8A" stroke-width="1.0"/>
+<text x="243.84" y="62.80" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#0F766E">Pillar 2 — Topology &amp; Closure Audit (3 checks)</text>
+<rect x="242.84" y="75.0" width="82.0" height="60.0" rx="3" fill="#F0FAFA" stroke="#99F6E4" stroke-width="0.7"/>
+<polygon points="252.84,91.0 280.84000000000003,85.0 280.84000000000003,117.0 252.84,111.0" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.0"/>
+<polygon points="286.84000000000003,85.0 314.84000000000003,91.0 314.84000000000003,111.0 286.84000000000003,117.0" fill="#DCF2F2" stroke="#1B8A8A" stroke-width="1.0"/>
+<line x1="280.84000000000003" y1="90.0" x2="280.84000000000003" y2="112.0" stroke="#1E4E8C" stroke-width="1.2" marker-end="url(#arr-blue)"/>
+<line x1="286.84000000000003" y1="112.0" x2="286.84000000000003" y2="90.0" stroke="#0F766E" stroke-width="1.2" marker-end="url(#arr-teal)"/>
+<text x="265.84000000000003" y="103.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#1E4E8C" text-anchor="middle">+e</text>
+<text x="301.84000000000003" y="103.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#0F766E" text-anchor="middle">-e</text>
+<rect x="268.84000000000003" y="111.0" width="30" height="10" rx="5" fill="#2F855A"/>
+<text x="283.84000000000003" y="118.0" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Σ = 0</text>
+<text x="283.84000000000003" y="129.5" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#0F766E" text-anchor="middle">Closed Shell &amp; Genus g ≥ 0</text>
+<text x="331.84" y="86.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• topology.edge_reversals</text>
+<text x="338.84" y="94.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Opposite half-edge parity</text>
+<text x="331.84" y="106.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• topology.shell_closure</text>
+<text x="338.84" y="114.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Pinch-aware watertightness</text>
+<text x="331.84" y="126.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• topology.vertex_neighborhoods</text>
+<text x="338.84" y="134.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Manifold vertex genus g ≥ 0</text>
+<rect x="4.00" y="150.00" width="226.00" height="92.00" rx="4" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="1.0"/>
+<path d="M 8.00 150.00 H 226.00 Q 230.00 150.00 230.00 154.00 V 169.00 H 4.00 V 154.00 Q 4.00 150.00 8.00 150.00 Z" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.0"/>
+<text x="12.00" y="162.80" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#1E4E8C">Pillar 3 — Individual Block Validity (3 checks)</text>
+<rect x="11.0" y="175.0" width="82.0" height="60.0" rx="3" fill="#F3F8FE" stroke="#BFDBFE" stroke-width="0.7"/>
+<polygon points="52.0,183.0 74.0,192.0 52.0,201.0 30.0,192.0" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.0"/>
+<polygon points="30.0,192.0 52.0,201.0 52.0,220.0 30.0,211.0" fill="#BFDBFE" stroke="#2B6CB0" stroke-width="1.0"/>
+<polygon points="52.0,201.0 74.0,192.0 74.0,211.0 52.0,220.0" fill="#DBEAFE" stroke="#2B6CB0" stroke-width="1.0"/>
+<rect x="46.0" y="197.0" width="12" height="10" fill="#FFFFFF" fill-opacity="0.7" stroke="#1B8A8A" stroke-width="0.7" stroke-dasharray="1.8,1.2"/>
+<line x1="38.0" y1="189.0" x2="28.0" y2="183.0" stroke="#2F855A" stroke-width="1.1" marker-end="url(#arr-green)"/>
+<line x1="69.0" y1="202.0" x2="81.0" y2="206.0" stroke="#2F855A" stroke-width="1.1" marker-end="url(#arr-green)"/>
+<line x1="35.0" y1="205.0" x2="23.0" y2="209.0" stroke="#2F855A" stroke-width="1.1" marker-end="url(#arr-green)"/>
+<text x="52.0" y="229.5" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#1E4E8C" text-anchor="middle">Single Solid, V<tspan dy="1.3" font-size="5.0">i</tspan><tspan dy="-1.3" dx="1.5">&gt; 0, Outward n</tspan></text>
+<text x="100.00" y="186.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• block.volumes</text>
+<text x="107.00" y="194.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Strictly positive signed V<tspan dy="1.3" font-size="5.0">i</tspan><tspan dy="-1.3" dx="1.5">&gt; 0</tspan></text>
+<text x="100.00" y="206.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• block.connectedness</text>
+<text x="107.00" y="214.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Single connected solid component</text>
+<text x="100.00" y="226.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• block.shell_orientation</text>
+<text x="107.00" y="234.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Outward outer / inward cavity</text>
+<rect x="235.84" y="150.00" width="226.00" height="92.00" rx="4" fill="#FFFFFF" stroke="#1B8A8A" stroke-width="1.0"/>
+<path d="M 239.84 150.00 H 457.84 Q 461.84 150.00 461.84 154.00 V 169.00 H 235.84 V 154.00 Q 235.84 150.00 239.84 150.00 Z" fill="#DCF2F2" stroke="#1B8A8A" stroke-width="1.0"/>
+<text x="243.84" y="162.80" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#0F766E">Pillar 4 — Global Partition Integrity (5 checks)</text>
+<rect x="242.84" y="175.0" width="82.0" height="60.0" rx="3" fill="#F0FAFA" stroke="#99F6E4" stroke-width="0.7"/>
+<polygon points="254.84,184.0 285.84000000000003,184.0 279.84000000000003,204.0 254.84,202.0" fill="#DCEAF9" stroke="#2B3E50" stroke-width="0.9"/>
+<polygon points="285.84000000000003,184.0 312.84000000000003,184.0 312.84000000000003,206.0 279.84000000000003,204.0" fill="#DCF2F2" stroke="#2B3E50" stroke-width="0.9"/>
+<polygon points="254.84,202.0 279.84000000000003,204.0 288.84000000000003,220.0 254.84,220.0" fill="#DCFCE7" stroke="#2B3E50" stroke-width="0.9"/>
+<polygon points="279.84000000000003,204.0 312.84000000000003,206.0 312.84000000000003,220.0 288.84000000000003,220.0" fill="#E0E7FF" stroke="#2B3E50" stroke-width="0.9"/>
+<text x="268.84000000000003" y="195.5" font-family="Arial, Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#1E4E8C" text-anchor="middle">B<tspan dy="1.3" font-size="5.0">1</tspan></text>
+<text x="297.84000000000003" y="196.0" font-family="Arial, Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#0F766E" text-anchor="middle">B<tspan dy="1.3" font-size="5.0">2</tspan></text>
+<text x="269.84000000000003" y="214.0" font-family="Arial, Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#166534" text-anchor="middle">B<tspan dy="1.3" font-size="5.0">3</tspan></text>
+<text x="298.84000000000003" y="215.0" font-family="Arial, Helvetica, sans-serif" font-size="5.6" font-weight="700" fill="#111827" text-anchor="middle">B<tspan dy="1.3" font-size="5.0">4</tspan></text>
+<text x="283.84000000000003" y="229.5" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" fill="#0F766E" text-anchor="middle">1:1 Partition: ΣV<tspan dy="1.3" font-size="5.0">i</tspan><tspan dy="-1.3" dx="1.5">= </tspan>V<tspan dy="1.3" font-size="5.0">domain</tspan></text>
+<text x="331.84" y="180.00" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• system.duplicate_blocks &amp; overlaps</text>
+<text x="338.84" y="188.20" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Disjoint interior volumes</text>
+<text x="331.84" y="195.20" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• system.coverage</text>
+<text x="338.84" y="203.40" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">1:1 spatial partition bijection</text>
+<text x="331.84" y="210.40" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• system.volume_balance</text>
+<text x="338.84" y="218.60" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">ΣV<tspan dy="1.3" font-size="5.0">i</tspan><tspan dy="-1.3" dx="1.5">= </tspan>V<tspan dy="1.3" font-size="5.0">domain</tspan></text>
+<text x="331.84" y="225.60" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#111827">• system.interface_consistency</text>
+<text x="338.84" y="233.80" font-family="Arial, Helvetica, sans-serif" font-size="5.8" font-weight="500" fill="#4B5563">Matched shared face pairs</text>
+<line x1="117.0" y1="142.0" x2="117.0" y2="150.0" stroke="#7B8B9E" stroke-width="1.0" marker-end="url(#arr-navy)"/>
+<line x1="348.84000000000003" y1="142.0" x2="348.84000000000003" y2="150.0" stroke="#7B8B9E" stroke-width="1.0" marker-end="url(#arr-navy)"/>
+<line x1="117.0" y1="242.0" x2="117.0" y2="250" stroke="#7B8B9E" stroke-width="1.0" marker-end="url(#arr-red)"/>
+<line x1="348.84000000000003" y1="242.0" x2="348.84000000000003" y2="250" stroke="#7B8B9E" stroke-width="1.0" marker-end="url(#arr-green)"/>
+<rect x="4.0" y="252.0" width="226.0" height="86.0" rx="4" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.0"/>
+<path d="M 8.0 252.0 H 226.0 Q 230.0 252.0 230.0 256.0 V 271.0 H 4.0 V 256.0 Q 4.0 252.0 8.0 252.0 Z" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.0"/>
+<text x="12.0" y="264.8" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#991B1B">Adversarial Fault-Injection Audit</text>
+<rect x="11.0" y="276.5" width="212.0" height="12.2" rx="2" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.6"/>
+<rect x="15.5" y="279.1" width="7" height="7" fill="#FFFFFF" stroke="#DC2626" stroke-width="0.8" stroke-dasharray="1.5,1"/>
+<text x="27.0" y="284.9" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="600" fill="#1F2937">Dropped block</text>
+<text x="219.0" y="284.9" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="end">→ UNCOVERED_REGION</text>
+<rect x="11.0" y="291.3" width="212.0" height="12.2" rx="2" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.6"/>
+<rect x="15.0" y="293.90000000000003" width="5" height="5" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="0.7"/>
+<rect x="18.0" y="295.90000000000003" width="5" height="5" fill="#FEE2E2" fill-opacity="0.85" stroke="#DC2626" stroke-width="0.7"/>
+<text x="27.0" y="299.7" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="600" fill="#1F2937">Overlapping cell</text>
+<text x="219.0" y="299.7" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="end">→ OVERLAPPING_BLOCKS</text>
+<rect x="11.0" y="306.1" width="212.0" height="12.2" rx="2" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.6"/>
+<path d="M 16.5 309.70000000000005 H 22.0 V 315.20000000000005 H 16.5" fill="none" stroke="#DC2626" stroke-width="0.9"/>
+<circle cx="16.5" cy="312.50000000000006" r="1.1" fill="#991B1B"/>
+<text x="27.0" y="314.5" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="600" fill="#1F2937">Unclosed / flipped shell</text>
+<text x="219.0" y="314.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="end">→ NONMANIFOLD_BOUNDARY</text>
+<rect x="11.0" y="320.9" width="212.0" height="12.2" rx="2" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.6"/>
+<text x="19.0" y="329.3" font-family="Arial, Helvetica, sans-serif" font-size="7.3" font-weight="700" fill="#991B1B" text-anchor="middle">⇄</text>
+<text x="27.0" y="329.29999999999995" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="600" fill="#1F2937">ΔV = 0 swap fault</text>
+<text x="219.0" y="329.29999999999995" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="end">→ Caught by system.coverage</text>
+<rect x="235.84" y="252.0" width="226.0" height="86.0" rx="4" fill="#FFFFFF" stroke="#2F855A" stroke-width="1.0"/>
+<path d="M 239.84 252.0 H 457.84000000000003 Q 461.84000000000003 252.0 461.84000000000003 256.0 V 271.0 H 235.84 V 256.0 Q 235.84 252.0 239.84 252.0 Z" fill="#DCFCE7" stroke="#2F855A" stroke-width="1.0"/>
+<text x="243.84" y="264.8" font-family="Arial, Helvetica, sans-serif" font-size="7.6" font-weight="700" fill="#166534">Deterministic 4-Way Approval Gate</text>
+<rect x="243.84" y="277.0" width="48.0" height="15" rx="3" fill="#ECFDF5" stroke="#2F855A" stroke-width="0.9"/>
+<text x="267.84" y="286.8" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">SUCCESS</text>
+<rect x="295.14" y="277.0" width="36.0" height="15" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.9"/>
+<text x="313.14" y="286.8" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#991B1B" text-anchor="middle">FAIL</text>
+<rect x="334.44" y="277.0" width="54.0" height="15" rx="3" fill="#FFFBEB" stroke="#B45309" stroke-width="0.9"/>
+<text x="361.44" y="286.8" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#92400E" text-anchor="middle">UNCERTAIN</text>
+<rect x="391.74" y="277.0" width="62.0" height="15" rx="3" fill="#F1F5F9" stroke="#475569" stroke-width="0.9"/>
+<text x="422.74" y="286.8" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#1F2937" text-anchor="middle">UNSUPPORTED</text>
+<rect x="243.84" y="297.0" width="210.0" height="20" rx="2.5" fill="#ECFDF5" stroke="#2F855A" stroke-width="0.8"/>
+<text x="348.84000000000003" y="309.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">SUCCESS → ValidatedBlockSystem + report.json</text>
+<text x="348.84000000000003" y="329.5" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="600" fill="#4B5563" text-anchor="middle">Post-healing candidates must re-pass Pillars 1–4 before approval.</text>
+</svg>

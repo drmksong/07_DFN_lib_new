@@ -1,0 +1,660 @@
+% Encoding: UTF-8
+
+@article{Jafari2013,
+  author   = {Jafari, A. and Khishvand, M. and Rahami, H.},
+  title    = {Developing an algorithm for reconstruction blocky systems in discontinuous media: three-dimensional analysis},
+  journal  = {International Journal for Numerical and Analytical Methods in Geomechanics},
+  volume   = {37},
+  number   = {7},
+  pages    = {661-684},
+  keywords = {rock block tracing, block detection, computational algorithm, matrix-based method, 3D-DDA DEM},
+  doi      = {https://doi.org/10.1002/nag.1113},
+  url      = {https://onlinelibrary.wiley.com/doi/abs/10.1002/nag.1113},
+  eprint   = {https://onlinelibrary.wiley.com/doi/pdf/10.1002/nag.1113},
+  abstract = {SUMMARY Block detection is one of the important steps in all discontinuous methods of analysis such as discontinuous deformation analysis and discrete element method. It is in fact a pre-processing step for these methods. This paper describes a new approach to the problem of geometrically defining polyhedral rock blocks created by the intersection of planar discontinuities in a rock mass. An approach is developed based on the concept of using matrices with integer elements that mostly represent vertices, edges, or face numbers and their connections. Using square matrices with integer elements and performing edge/face regularization reduce the size of the matrices because of elimination of unnecessary faces, edges, and vertices; speed and accuracy of block tracing operation will be increased. This algorithm is able to trace and identify all kinds of blocks including convex and concave blocks formed by limited or unlimited fractures. The simplicity of the procedure makes it very attractive. The algorithm was programmed in C\#.Net by over 8100 code lines; several examples are presented to show application of the algorithm in different situations. Copyright © 2011 John Wiley \& Sons, Ltd.},
+  year     = {2013}
+}
+
+@article{Tian2026,
+title = {Universal conversion framework for characterizing rock mass structures: From joint systems to block systems with adaptability to multiple joint model types},
+journal = {Computers and Geotechnics},
+volume = {190},
+pages = {107746},
+year = {2026},
+issn = {0266-352X},
+doi = {https://doi.org/10.1016/j.compgeo.2025.107746},
+url = {https://www.sciencedirect.com/science/article/pii/S0266352X25006950},
+author = {Zheqi Tian and Jun Zheng and Jichao Guo and Jie Hu and Kuanjun Wang and Ju Han and Yanxia Nie},
+keywords = {Rock mass, Block identification, Rock block system, Joint system, 3DEC, Slope stability},
+abstract = {The stability of rock masses is governed by their structural characteristics, which can be represented by joint or block systems. Owing to their inherent discontinuous nature, discontinuum methods are well-suited for stability simulations, typically requiring block systems as input models. Block identification is the most common technique for constructing block systems, yet previous studies have focused on computational efficiency, robustness, and small block treatments, with limited attention to whether the resulting systems reliably reflect real rock masses—a factor dependent on the input joint model. Existing algorithms remain confined to conventional joint models and cannot accommodate advanced types such as the Universal Elliptical Disc (UED) model. Therefore, we proposed a universal computational framework that converts multiple types of joint systems into block systems. A MATLAB-based code was developed to compare geometric and stability properties of block systems derived from different joint models. Geometric evaluation using block count and size shows that the UED model reduces block count error from 55.7 % to 8.6 % and representative size error from 62.9 % to 3.4 % relative to the disc model. Stability analyses indicate that disc-based systems produce eight rockfalls (61.8 m3), whereas UED-based systems produce two (2.6 m3), compared with one (0.4 m3) in the original system. These results underscore the critical importance of selecting an appropriate joint model for block system–based stability analysis when elongated joints dominate the rock mass. Overall, this study establishes a generalized preprocessing framework for rock mass stability analysis and advances block system modeling for complex geological applications.}
+}
+@article{Boon2015,
+  title    = {A new rock slicing method based on linear programming},
+  journal  = {Computers and Geotechnics},
+  volume   = {65},
+  pages    = {12-29},
+  year     = {2015},
+  issn     = {0266-352X},
+  doi      = {https://doi.org/10.1016/j.compgeo.2014.11.007},
+  url      = {https://www.sciencedirect.com/science/article/pii/S0266352X14002122},
+  author   = {C.W. Boon and G.T. Houlsby and S. Utili},
+  keywords = {Rock slicing, Block generation, Distinct element method, Sequential subdivision, Rock mechanics, Linear programming},
+  abstract = {One of the important pre-processing stages in the analysis of jointed rock masses is the identification of rock blocks from discontinuities in the field. In 3D, the identification of polyhedral blocks usually involve tedious housekeeping algorithms, because one needs to establish their vertices, edges and faces, together with a hierarchical data structure: edges by pairs of vertices, faces by bounding edges, polyhedron by bounding faces. In this paper, we present a novel rock slicing method, based on the subdivision approach and linear programming optimisation, which requires only a single level of data structure rather than the current 2 or 3 levels presented in the literature. This method exploits the novel mathematical framework for contact detection introduced in Boon et al. (2012). In the proposed method, it is not necessary to calculate the intersections between a discontinuity and the block faces, because information on the block vertices and edges is not needed. The use of a simpler data structure presents obvious advantages in terms of code development, robustness and ease of maintenance. Non-persistent joints are also introduced in a novel way within the framework of linear programming. Advantages and disadvantages of the proposed modelling of non-persistent joints are discussed in this paper. Concave blocks are generated using established methods in the sequential subdivision approach, i.e. through fictitious joints.}
+}
+
+@article{Zheng2019,
+author = {Zheng, Yinhe and Xia, Lu and Yu, Qingchun},
+title = {Constructing boundary structures of rock blocks},
+journal = {International Journal for Numerical and Analytical Methods in Geomechanics},
+volume = {43},
+number = {7},
+pages = {1373-1391},
+keywords = {boundary structure, rock-block identification, element block–assembling approach, entrance block},
+doi = {https://doi.org/10.1002/nag.2900},
+url = {https://onlinelibrary.wiley.com/doi/abs/10.1002/nag.2900},
+eprint = {https://onlinelibrary.wiley.com/doi/pdf/10.1002/nag.2900},
+abstract = {Summary Determining rock-block structures is important for modeling jointed rock masses. This paper presents a method to construct the boundary structures of complex blocks by eliminating fictitious surfaces. The planes involved in forming a complex block are retrieved, and the boundary polygons on each plane are determined using a series of Boolean operations. A regulation method is used to adjust the resulting polygons so that the regulated outer boundary structures can be used directly in the contact-detection algorithms. The interior fracture boundaries that are not explicitly associated with the formation of blocks are also constructed. These boundary surfaces are valued in hydraulic models to provide conductive channels of fluids in rock masses. The proposed method extends previous developments on block-identification algorithms, and the constructed boundary structures can be used directly in the modeling process of most discrete models. The program implemented based on this method has been used to study the stability and morphology of blocks in the Three Gorges Project, and several examples are given to further demonstrate the ability and performance of the proposed method.},
+year = {2019}
+}
+
+@article{Rasmussen2020,
+title = {UnBlocksgen: A Python library for 3D rock mass generation and analysis},
+journal = {SoftwareX},
+volume = {12},
+pages = {100577},
+year = {2020},
+issn = {2352-7110},
+doi = {https://doi.org/10.1016/j.softx.2020.100577},
+url = {https://www.sciencedirect.com/science/article/pii/S2352711020302909},
+author = {Leandro Lima Rasmussen},
+keywords = {Rock block, Shape, Size, Generation, DFN},
+abstract = {In this paper, a Python library named UnBlocksgen is presented for the generation and analysis of 3D rock block systems. The library provides the tools for the construction of Discrete Fracture Networks; the generation of rock blocks based on the constructed DFN; and the analysis of blocks’ geometrical characteristics, such as shape and size. An illustrative example is presented based on the Brazilian Monte Seco tunnel. It shows the library capabilities in dealing with complex Discrete Fracture Networks as well as performing excavation through a selected region of the block system. The library shall be valuable to research that attempts to understand the relations between rock masses’ geometrical characteristics and behavior during engineering works.}
+}
+
+@article{Orm74,
+  author  = {A. Orm},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Fla77,
+  author  = {A. Fla},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Had02,
+  author  = {A. Had},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Fri13,
+  author  = {A. Fri},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Jan99,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Cor08,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Jan19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Rog22,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Lei20,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Pot84,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Sun20,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Li10,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc16,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Ren13,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Qia17,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc17,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Rez16,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Li18,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc19b,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zha12,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Fau17,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc18,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+
+@article{Thi03,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Ber14,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Tot18,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Pez95,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Lec12,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Xu15,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+
+@article{Pez20,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auj19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Odo17,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zho19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Esh22,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Yan21,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Imp24,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Tab19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Yan23,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zho24,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Li24,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zho24b,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zho25,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Hua23,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Lee22,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Wan21,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Bus97,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Nor06,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Ghi22,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Eft15,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Stu12,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Lou12,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Nay19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc25,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Auc14,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Sed19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Lou12b,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Das99,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Per24,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Enz06,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Kab22,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Fan19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Wan19,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Meh70,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Dun17,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
+@article{Zha20,
+  author  = {A. Author},
+  journal = {Journal of Typst},
+  title   = {How to make a template in Typst},
+  year    = {2024},
+  pages   = {1-10},
+  volume  = {25 (1)}
+}
+
