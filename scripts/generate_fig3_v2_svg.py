@@ -264,24 +264,13 @@ def draw_panel_a(add) -> None:
     for vx, vy in poly3d_2d:
         add(f'    <circle cx="{vx:.2f}" cy="{vy:.2f}" r="1.2" fill="{RED}"/>')
 
-    # Major & Minor axes
-    maj_p1 = (cx_e - a_maj * 0.90 * math.cos(ang_tilt), cy_e - a_maj * 0.90 * math.sin(ang_tilt))
-    maj_p2 = (cx_e + a_maj * 0.90 * math.cos(ang_tilt), cy_e + a_maj * 0.90 * math.sin(ang_tilt))
-    min_p1 = (cx_e + b_min * 0.88 * math.sin(ang_tilt), cy_e - b_min * 0.88 * math.cos(ang_tilt))
-    min_p2 = (cx_e - b_min * 0.88 * math.sin(ang_tilt), cy_e + b_min * 0.88 * math.cos(ang_tilt))
-    add(f'    <line x1="{maj_p1[0]:.2f}" y1="{maj_p1[1]:.2f}" x2="{maj_p2[0]:.2f}" y2="{maj_p2[1]:.2f}" stroke="{RED_DARK}" stroke-width="0.65" marker-start="url(#arr_red_s)" marker-end="url(#arr_red_s)"/>')
-    add(f'    <line x1="{min_p1[0]:.2f}" y1="{min_p1[1]:.2f}" x2="{min_p2[0]:.2f}" y2="{min_p2[1]:.2f}" stroke="{RED_DARK}" stroke-width="0.65" marker-start="url(#arr_red_s)" marker-end="url(#arr_red_s)"/>')
+    # Centroid marker (generic planar polygon; UED-specific axes removed)
     add(f'    <circle cx="{cx_e}" cy="{cy_e}" r="2.0" fill="{RED_DARK}"/>')
 
-    # Rotated Major / Minor labels (cleanly inside the polygon)
-    add(f'    <text x="53" y="147.5" transform="rotate(-58 53 147.5)" text-anchor="middle" font-size="5.5" fill="{RED_DARK}">Major axis</text>')
-    add(f'    <text x="61.5" y="172.0" text-anchor="middle" font-size="5.2" fill="{RED_DARK}">Minor</text>')
-    add(f'    <text x="61.5" y="177.8" text-anchor="middle" font-size="5.2" fill="{RED_DARK}">axis</text>')
-
-    # Callout for planar finite fracture (replaces UED-only claim!)
+    # Callout for planar finite fracture
     add(f'    <path d="M 79,233 Q 73,216 69,197" fill="none" stroke="{RED_MID}" stroke-width="0.75" marker-end="url(#arr_red)"/>')
     add(f'    <text x="60" y="244" text-anchor="middle" font-size="6.5" font-weight="bold" fill="{NAVY}">Planar Finite Fracture</text>')
-    add(f'    <text x="60" y="252.5" text-anchor="middle" font-size="6.05" fill="{BODY}">(e.g., discretized UED)</text>')
+    add(f'    <text x="60" y="252.5" text-anchor="middle" font-size="6.05" fill="{BODY}">(finite polygonal patch)</text>')
 
     # --- Curved transformation arrow between 3D and 2D ---
     add(f'    <path d="M 97,108 Q 124,95 151,116" fill="none" stroke="{PLANE_STROKE}" stroke-width="1.35" marker-end="url(#arr_slate)"/>')

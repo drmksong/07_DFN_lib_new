@@ -1,0 +1,534 @@
+// Revised manuscript incorporating the 2026-12-21 direction audit
+// (Original main_fjblock.typ is preserved unchanged.)
+#import "elsearticle-main/src/elsearticle.typ": *
+#import "@preview/mitex:0.2.7": *
+
+#let bf(a) = $bold(upright(#a))$
+
+#let abstract = [
+  Identifying 3D polyhedral rock blocks in finite Discrete Fracture Networks (DFNs) is essential for underground stability assessment and discontinuum numerical modeling approaches (such as DEM, DDA, and emerging block-based methods), yet extracting closed polyhedra alone does not guarantee a valid, non-overlapping partition of the rock mass. This paper presents a verification-oriented, fault-tolerant framework for 3D polyhedral rock block identification from finite planar polygonal fractures. Rather than relying on heuristic uniform snapping or unverified self-healing that can silently distort thin slabs or seal intact rock bridges, the framework enforces a strict input-preserving reconstruction policy (zero-snapping default) decoupled from an independent 14-check, four-pillar verification gate. The primary production engine (`M2`) constructs boundary-representation (B-Rep) blocks bottom-up using local 2D plane projection, deterministic counter-clockwise face tracing, 3D dihedral-angle shell stitching, and directed half-edge cancellation; an optional top-down supporting-plane BSP-and-merge engine (`M1`) serves as an orthogonal cross-verification oracle on benchmarks and high-risk models. Post-approval workflows perform area-conserving re-embedding of non-separating internal fractures, CAD Boolean excavation carving with parent–child lineage tracking, and SHA-256-verified solver-neutral serialization (`rockblocks-json-npz`, `p4.v1`). Across automated unit/regression tests (`283/283` passed), controlled system benchmarks (`59/59` verification and fault-injection tests, `49` invariance trials, and `n = 134` diagnostic evaluations achieving `134/134` exact four-way classification across `SUCCESS`, `FAIL`, `UNCERTAIN`, and `UNSUPPORTED`), and the real-scale `tundemo_204` benchmark (26 finite joints, arched tunnel; `567 → 557` blocks with 1:1 `M1`/`M2` parity and maximum relative volume difference $1.52 times 10^(-12)$), the framework demonstrates end-to-end integrity spanning both methodology and implementation.
+]
+
+#set text(weight: "extralight")
+
+#show: elsearticle.with(
+  title: "Robust conversion framework for characterizing rock mass structures: From fracture systems to topologically valid 3D rock block systems",
+  authors: (
+    (
+      name: "M.K. Song",
+      affiliation: "Department of Resource and Environmental Engineering, Hanyang University, 222 Wansimliro Seoul, South Korea",
+      corr: "mksong@hanyang.ac.kr",
+      id: "a",
+    ),
+    (
+      name: "J.K. Lee",
+      affiliation: "KICT, Ilsan, South Korea",
+      corr: "jklee@kict.re.kr",
+      id: "b",
+    ),
+    (
+      name: "Sean S.W. Lee",
+      affiliation: "Department of Resource and Environmental Engineering, Hanyang University, 222 Wansimliro Seoul, South Korea",
+      corr: "seanlee@hanyang.ac.kr",
+      id: "a",
+    ),
+  ),
+  journal: "Journal of Computational Mechanics",
+  abstract: abstract,
+  keywords: (
+    "3D polyhedral rock block",
+    "finite discontinuity network",
+    "topological verification",
+    "dual-method equivalence",
+    "discontinuum modeling preprocessing",
+  ),
+  format: "3p",
+  // format: "review",
+  line-numbering: true,
+)
+
+// 1. 인용문에서 바깥 괄호만 제거하는 함수
+#let bare-cite(key) = {
+  show regex("^\(|\)$"): none
+  cite(key)
+}
+
+// 2. (e.g., ...) 형태로 묶어주는 함수
+#let eg-cite(..keys) = {
+  [(e.g., #keys.pos().map(bare-cite).join("; "))]
+}
+
+= Introduction
+
+Identifying 3D polyhedral rock blocks formed by intersecting discontinuities is a foundational preprocessing step for underground stability assessment, keyblock analysis, and discontinuum numerical modeling approaches (such as DEM, DDA, and emerging block-based methods). However, generating visually plausible closed polyhedra does not guarantee a physically valid partition of the rock mass: subtle floating-point discrepancies, degenerate multi-plane intersections, non-penetrating internal fractures, and nested cavities can produce open shells, overlapping blocks, missing voids, or falsely severed rock bridges that silently corrupt downstream mechanical simulations.
+
+Existing block-identification paradigms address this challenge through fundamentally different design priorities. Sequential slicing and linear-programming approaches #eg-cite(<Boon2015>) avoid fragile vertex–edge topology by partitioning the domain with persistent half-spaces, preserving convex block sets and assigning intact-rock strength to virtual extensions. Direct boundary-representation (B-Rep) and tracing approaches #eg-cite(<Jafari2013>, <Tian2026>) instead aim to follow true finite-joint boundaries without introducing extended fictitious cuts, yet they typically lack independent topological closure auditing, global non-overlap verification, and explicit abstention mechanisms near finite-precision limits. Moreover, uniform tolerance-based snapping or eager small-block merging performed during block extraction blurs the boundary between geometric ground truth and solver-specific simplification, making it difficult to verify whether a missing rock bridge or altered slab originates from the input fracture network or from the preprocessor itself.
+
+The objective of this study is to develop and validate an open-source, verification-oriented framework for 3D polyhedral rock block identification from *finite planar polygonal fractures*. Rather than promoting unconditional heuristic repair, the framework separates strict input-preserving reconstruction (zero-snapping default) from independent multi-tier auditing, policy-guarded opt-in bounded repair, and explicit four-way diagnostic reporting (`SUCCESS`, `FAIL`, `UNCERTAIN`, `UNSUPPORTED`). In production workflows, a bottom-up B-Rep engine (`M2`) operates standalone behind a 14-check verification gate; for benchmark validation and high-risk auditing, an optional top-down supporting-plane BSP-and-merge engine (`M1`) provides an orthogonal cross-verification oracle. The study addresses four research questions:
+
+- *RQ1 (Soundness and Watertightness):* Can closed, watertight block boundaries be constructed from finite planar polygonal fractures under a strict zero-snapping default policy—without introducing artificial cuts or distorting geometry—while safely abstaining (`UNCERTAIN` / `UNSUPPORTED`) near `float64` precision limits?
+- *RQ2 (Deterministic Uniqueness and Partition Completeness):* Can the resulting block partition be guaranteed invariant to input ordering, orientation encoding, and rigid coordinate transforms while explicitly detecting missing, duplicate, overlapping, or compensating-error defects?
+- *RQ3 (Rock-Bridge and Internal-Fracture Preservation):* Can intact rock bridges and non-separating internal fractures be preserved without generating zero-thickness phantom faces or losing fracture surface area?
+- *RQ4 (Excavation Carving, Solver Serialization, and Outcome Reporting):* Can complex concave excavations, parent–child block lineage, and integrity-checked solver-neutral adjacency bundles be produced reproducibly while separating valid, failed, uncertain, and unsupported outcomes?
+
+The core contributions of this paper are fourfold:
+
+- *Block-Level Soundness and Strict Input Preservation:* A decoupled reconstruction–verification pipeline enforcing 2-manifold (and pinch-aware) watertightness and generalized Euler–Poincaré closure under a zero-snapping default policy, isolating any bounded repair strictly behind explicit opt-in policy guards.
+- *Deterministic Uniqueness and Orthogonal Cross-Verification:* A directed half-edge cancellation mechanism paired with deterministic angular tracing and an optional top-down BSP-and-merge oracle (`M1`), ensuring traversal-order invariance and providing direct mathematical and empirical equivalence evidence against silent topological defects.
+- *Partition Completeness and Rock-Bridge Preservation:* Independent global coverage and non-overlap gates coupled with dangling-edge masking and post-approval re-embedding (`EmbeddedFracturePatch`), preserving intact rock-bridge connectivity and exact fracture surface area without phantom faces.
+- *Independent Verification, Excavation Lineage, and Solver-Neutral Serialization:* A reproducible benchmark suite, live `OCCT` concave excavation carving with parent–child lineage tracking, four-way diagnostic reporting, and the SHA-256-verified `rockblocks-json-npz` (`p4.v1`) bundle delivering pre-verified $O(1)$-indexed topological contact adjacency and providing a solver-independent geometric and topological foundation for downstream discontinuum solvers.
+
+All four research questions—including excavation carving, lineage tracking, solver-neutral serialization, and four-way cost/outcome reporting (`RQ4`)—are evaluated within the scope of Sections 3–4. Direct analytical handling of curved fracture boundaries (e.g., elliptical discs without polygonal discretization) and solver-specific simplifications such as small-block merging are deliberately separated from the present geometric ground-truth layer and left to future work or downstream solver adapters.
+
+#figure(
+  image("images/fig1_system_architecture_v2.svg", width: 100%),
+  caption: [Overall system architecture of the proposed verification-oriented 3D polyhedral rock block identification framework. Panel (a) illustrates the bottom-up B-Rep reconstruction engine (`M2`, primary production path) alongside the top-down supporting-plane BSP-and-merge engine (`M1`, optional dashed oracle for cross-verification). Panel (b) summarizes the independent 14-check four-pillar verification gate, four-way diagnostic reporting (`SUCCESS`, `FAIL`, `UNCERTAIN`, `UNSUPPORTED`), and downstream post-approval workflows including fracture re-embedding, `OCCT` excavation carving with lineage tracking, and solver-neutral (`p4.v1`) serialization.],
+  placement: auto,
+) <fig:1>
+
+
+= Literature Review
+
+== Evolution of Discontinuity Modeling
+
+Classical rock-block modeling represented discontinuities as persistent infinite planes dividing the rock mass into strictly convex polyhedra. While computationally tractable, persistent-plane assumptions omit finite fracture termination and intact rock bridges. Subsequent literature introduced finite circular discs, planar polygons, and anisotropic Universal Elliptical Discs (UEDs) to capture realistic fracture persistence and termination. Increasing geometric realism, however, raises the complexity of 3D intersection computation and magnifies numerical and topological fragility during block reconstruction. In this study, we focus strictly on *finite planar polygonal fractures* as the canonical input representation, deferring direct analytical treatment of curved elliptical boundaries (without polygonal discretization) to future work.
+
+== Paradigms in Three-Dimensional Block Identification
+
+Existing 3D block-identification approaches fall broadly into three paradigms, each optimizing a different balance between geometric fidelity, numerical robustness, and downstream solver coupling.
+
+*Sequential Slicing Approach (SSA / Linear Programming):* #cite(<Boon2015>, form: "prose") bypass fragile explicit vertex–edge tracking by representing blocks purely via planar half-space inequalities and linear programming. Non-persistent joints are extended across convex blocks while assigning intact-rock mechanical strength to the virtual extensions, and introducing larger fractures sequentially mimics geological genesis. With bounding-sphere pruning, this face-only paradigm achieves linear runtime scaling past 20,000 blocks and integrates naturally with analytic-centre DEM contact detection. Rather than a defective alternative, SSA represents a *convex virtual-extension paradigm* that prioritizes DEM numerical stability and implementation simplicity. By contrast, when an application requires the *exact finite-fracture partition*—preserving non-convex notches, physical rock bridges, and explicit internal cracks without virtual extensions—a direct boundary-preserving representation is needed. Notably, the optional oracle (`M1`) in our framework leverages the numerical robustness of supporting-plane half-space subdivision, then removes virtual faces purely geometrically via equivalence-class merging so that it shares none of the tracing failure modes of `M2`.
+
+*Element–Block Assembling and Virtual-Grid Approaches (GeneralBlock / EAA / Meshing):* Pioneering work by #cite(<Yu2009>, form: "prose")—later implemented in the C++ package _GeneralBlock_ #cite(<Xia2015>)—established a generalized procedure for identifying 3D rock blocks formed by finite disc-shaped fractures around complex excavations by decomposing subdomains into elementary blocks and re-assembling them after restoring finite fracture extents. Building on this lineage, #cite(<Zheng2019>, form: "prose") eliminated fictitious surfaces via planar Boolean operations to construct regulated B-rep outer boundaries together with interior fracture boundaries not directly involved in block closure, enabling direct use in contact detection and hydraulic modeling. In parallel, virtual-grid meshing methods—building on the mesh-gridding approach of #cite(<Zhang2012>, form: "prose") and implemented in _GeoSMA-3D_ by #cite(<Yang2022>, form: "prose")—introduce orthogonal virtual planes to bound finite fracture extents and identify tunnel keyblocks, trading exact geometric boundary representation for mesh-controlled discretization. Our optional top-down oracle (`M1`) respectfully builds on the subdivide-and-merge paradigm established by #cite(<Yu2009>, form: "prose") and #cite(<Zheng2019>, form: "prose"), serving specifically as an independent cross-verification reference for the non-grid bottom-up engine (`M2`).
+
+*Block Tracing Approach (BTA):* BTA methods directly construct an explicit B-Rep from intersection traces, face loops, and polyhedral shells #eg-cite(<Jafari2013>,<Tian2026>). #cite(<Jafari2013>, form: "prose") demonstrated that unsigned integer incidence matrices—counting edge and face uses (`0 → 1 → 2`) without orientation signs—combined with iterative regularization can extract 172,272 blocks efficiently on regular joint networks, concluding that explicit edge direction introduces unnecessary algorithmic complexity. While effective on clean, pre-regularized regular inputs, our fault-injection and pinch-edge analyses (Sections 3.3 and 4.2) show that unsigned multiplicity counting cannot verify outward shell orientation versus inward cavities, cannot unambiguously partition multi-pair pinch edges where four or more half-edges meet, and provides no algebraic safeguard against subtle `10⁻¹⁶ rad` floating-point defects that silently drop blocks while preserving total volume. Accordingly, directed half-edges represent *necessary complexity* rather than redundant bookkeeping when strict topological soundness is required.
+
+== Critical Verification Gaps and Separation of Concerns
+
+Synthesizing prior literature reveals four persistent gaps that limit engineering trustworthiness:
+
+- *Numerical Strategy — Exact Arithmetic vs. `float64` Precision Boundaries and Solver Separation:* To eliminate floating-point rounding drift completely, #cite(<Zheng2016>, form: "prose") introduced an exact-arithmetic rock-block identification algorithm—an important theoretical milestone in round-off-free geometry. In practical engineering pipelines coupled with standard CAD kernels (`OCCT`) and double-precision discontinuum solvers, however, maintaining full exact arithmetic incurs substantial computational and interoperability overhead. Conversely, recent finite-joint frameworks #eg-cite(<Tian2026>) embed small-block merging during block generation to protect DEM critical timesteps and reduce contact-stiffness sensitivity. Although practical for block-based dynamic simulations, eager merging or heuristic uniform snapping alters the underlying geometry before validation—preventing auditability and erasing thin slabs or narrow rock bridges that may govern hydro-mechanical flow, keyblock geometry, or localized failure initiation. Our framework resolves both tensions through a *two-tier separation of concerns* under standard `float64` arithmetic: Layer 1 enforces strict zero-snapping input preservation paired with explicit fail-safe abstention (`UNCERTAIN` / `UNSUPPORTED`) near machine-precision limits, while optional solver-specific simplifications (such as small-block merging or convex sub-meshing) are deferred cleanly to Layer 2 post-processing adapters.
+- *Internal Fractures, Rock Bridges, and Quantitative Area Auditing:* #cite(<Zheng2019>, form: "prose") established the valuable capability of constructing interior fracture boundaries alongside regulated outer block boundaries. Extending that contribution, ensuring engineering reliability for non-separating dead-end traces requires eliminating zero-thickness phantom faces (false contact stiffness) while quantitatively auditing fracture area conservation. Our framework pairs dangling-edge masking with post-approval `EmbeddedFracturePatch` re-embedding—verifying zero-residual area balance (`0.00 m²` in `SV-E04`) and intact rock-bridge preservation down to $g >= 10^(-9)$ m—alongside independent global non-overlap and coverage checks that scalar volume conservation ($Sigma V_i = V_Omega$) alone cannot enforce.
+- *Tunnel Excavation Stability, Lineage Provenance, and Open-Source Ecosystem:* While #cite(<Yu2009>, form: "prose"), #cite(<Xia2015>, form: "prose"), and #cite(<Yang2022>, form: "prose") advanced finite-joint block identification around underground excavations, and #cite(<Rasmussen2020>, form: "prose") made a notable contribution to open-source Python rock-mass generation with _UnBlocks gen_, existing workflows typically encode excavations prior to verification or rely on convex sequential slicing exporting raw VTK meshes without boundary-role tagging, parent–child lineage, or preserved non-separating internal cracks. By applying `OCCT` Boolean carving strictly _after_ 14-check verification passes, our framework preserves non-convex and higher-genus ($g >= 1$) blocks, explicit `EXCAVATION_FREE_FACE` provenance, and SHA-256-verified `p4.v1` bundles.
+- *Verification-Backed Completeness and Reproducible Auditing:* Rather than relying on a single extraction path or closed-source heuristics, establishing trustworthiness requires combining (i) directed half-edge cancellation ($e_(i j)+e_(j i)=0$) over unsigned counting #cite(<Jafari2013>), (ii) dual-method equivalence reasoning (`M2` primary vs. `M1` optional oracle), (iii) adversarial fault injection catching compensating ($Delta V = 0$) errors, and (iv) an open, reproducible verification suite (`SV-*`, `UT-*`, `pytest 283/283`).
+
+== Proposed Research Direction
+
+To address these gaps, this paper introduces a verification-oriented framework anchored on three architectural principles: (1) *strict input preservation* under a zero-snapping default policy paired with independent 14-check auditing and explicit four-way fail-safe abstention (`SUCCESS`, `FAIL`, `UNCERTAIN`, `UNSUPPORTED`); (2) *decoupled role separation*, executing the bottom-up B-Rep engine (`M2`) standalone for production while employing a top-down BSP-and-merge engine (`M1`) as an optional orthogonal cross-verification oracle; and (3) *two-tier geometry-to-solver separation*, delivering verified, solver-neutral partitions (`p4.v1`) prior to any application-specific simplification.
+
+#figure(
+  image("images/fig2_topological_failure_modes_v2.svg", width: 100%),
+  caption: [Canonical topological failure modes in 3D finite-joint rock block modeling: (a) floating-point micro-gaps creating open boundaries ($V - E + F != 2$); (b) dangling edges and zero-thickness phantom faces from non-persistent fractures terminating inside intact rock; (c) multi-plane intersection ambiguity yielding duplicate or overlapping polyhedra; and (d) toroidal genus shift ($g >= 1$) caused by through-excavations.],
+  placement: auto,
+) <fig:2>
+
+
+= Methodology
+
+== Problem Formulation and Strict Input-Preservation Policy
+
+We define valid rock blocks as the closed, connected, three-dimensional rock volumes remaining within a bounded domain $Omega subset RR^3$ after subtracting a set of finite planar polygonal fractures $cal(J) = {F_1, dots, F_m}$. Rather than mixing heuristic geometry modification with extraction, the framework strictly separates *input-preserving reconstruction* from *policy-guarded corrective operations*. Under the default *zero-snapping preservation policy*, vertex coordinates are never shifted to force closure during candidate generation; any geometric uncertainty near `float64` precision limits is surfaced transparently as `UNCERTAIN` or `UNSUPPORTED` rather than silently altered.
+
+== Base Geometric Processing and Four-Tier B-Rep Hierarchy
+
+Each finite planar polygonal fracture $F_j$ and domain boundary face of $partial Omega$ is projected onto an orthonormal local 2D frame $(u, v)$ to compute analytical segment intersections and 2D clipped patches while minimizing 3D floating-point drift (Fig.~@fig:3(a)). All cutting surfaces are treated uniformly within a four-tier B-Rep topological hierarchy (Fig.~@fig:3(b)): vertices ($V$) storing global 3D and local 2D coordinates, directed half-edges ($E$) paired in opposite orientations $(e_(i j), e_(j i))$, closed counter-clockwise (CCW) planar faces ($F$), and oriented polyhedral shells assembling multi-shell blocks ($B$).
+
+== Deterministic Tracing and Directed Half-Edge Cancellation
+
+In the primary bottom-up engine (`M2`), planar face loops are extracted on each local fracture plane by selecting the minimum positive CCW turning angle ($theta_"min"$) around each shared vertex, ensuring deterministic, non-overlapping face traversal. Adjacent 2D faces are then stitched into closed 3D polyhedral shells using a consistent spatial right-turn dihedral angle ($phi_"min"$) rule, with pinch edges hosting two or more incident pairs resolved via 1:1 minimum-angle pairing.
+
+To audit local closure and orientation consistency simultaneously, every directed boundary half-edge is accumulated into an edge-cancellation bucket enforcing exact opposite-direction parity ($e_(i j)(+1) + e_(j i)(-1) = 0$; Fig.~@fig:4). Unlike unsigned integer counting (`0 → 1 → 2`; #bare-cite(<Jafari2013>)), directed cancellation verifies both multiplicity and relative orientation in $O(1)$ per edge, immediately exposing flipped shells, open boundaries, or unbalanced pinch edges as non-empty residuals.
+
+== Input Preservation, Regularization, and Profile-Controlled Capabilities
+
+To align methodology strictly with the implemented engine and avoid distorting physical rock bridges, four mechanisms govern topological handling (Fig.~@fig:5):
+
+- *Strict Input Preservation and Policy-Guarded Bounded Repair (Opt-In Only):* The default execution mode applies zero vertex snapping (`SV-G01`–`G05`). Optional bounded repair may be enabled explicitly by the user under strict limits (at most two repair attempts and vertex displacement bounded by $epsilon_"snap"$, followed by mandatory full re-verification); any proposal exceeding tolerance or closing an intact rock bridge is automatically rejected.
+- *Dangling-Edge Regularization and Embedded Fracture Preservation:* Dead-end edges and incomplete traces that cannot close a 3D loop are iteratively masked from block separation to eliminate zero-thickness phantom faces. The original non-separating fracture geometry is then restored post-approval as an `EmbeddedFracturePatch` attribute, conserving fracture surface area without falsely splitting intact rock.
+- *Profile-Controlled Degeneracy Consolidation:* Multi-surface degeneracies (four-plane point concurrence, three-plane collinear axes, and coplanar overlapping patches) are explicitly refused (`UNSUPPORTED`) under the strict *Core* profile, and handled via coplanar overlay and multi-surface vertex/edge consolidation only when the *Degeneracy-Enabled* profile is selected.
+- *Topology-Aware Acceptance ($g >= 0$) and Four-Way Diagnostic Gate:* Hollow, nested, and tunnel-pierced blocks ($g >= 1$) are validated directly using the generalized Euler–Poincaré relation rather than artificially split with fictitious planes; convex sub-meshing and small-block merging are deferred to optional downstream solver adapters (Layer 2). Every evaluation terminates deterministically in one of four mutually exclusive outcomes: `SUCCESS`, `FAIL`, `UNCERTAIN`, or `UNSUPPORTED`.
+
+== Excavation Carving and Solver-Neutral Serialization
+
+Unlike workflows that either encode excavation surfaces as initial cutting planes prior to block verification or export unverified VTK meshes after convex slicing, our pipeline applies OpenCASCADE (`OCCT`) Boolean carving via CadQuery strictly _after_ the finite-joint partition passes all 14 verification gates. Complex concave excavations (e.g., arched or horseshoe tunnels) are subtracted from verified block systems while preserving topological integrity. Each resulting boundary face is tagged explicitly by provenance (`ORIGINAL_EXTERIOR`, `JOINT_INTERFACE`, `EXCAVATION_FREE_FACE`), non-separating internal cracks remain attached as `EmbeddedFracturePatch` records, and parent–child relationships are recorded as `unchanged`, `modified`, `split`, or `removed` lineage entries (Fig.~@fig:7(a)).
+
+Verified outputs are exported using the solver-neutral `rockblocks-json-npz` (`p4.v1`) bundle format (Fig.~@fig:7(b)), comprising `manifest.json` (schema version and SHA-256 digests), `model.json` (topology, face interfaces, and boundary roles), `geometry.npz` (`float64` coordinates and `int64` index arrays with `allow_pickle=False`), and optional `embedding.json` and `lineage.json` files. The `BundleResultReader` enforces schema and digest integrity on import. Rather than relying on solver-side spatial sorting and tolerance-sensitive face-pair re-intersection at $t = 0$, the `p4.v1` bundle provides pre-verified, exact face-to-face contact adjacency (`block_a ↔ block_b`) and boundary-role tags for direct $O(1)$-indexed initialization.
+
+== Verification Suite and Multi-Tier Acceptance Protocol
+
+Candidate block assemblies are promoted to a `ValidatedBlockSystem` only after passing the independent 14-check `VerificationService` (`paper-p4` profile; Fig.~@fig:6), organized across four pillars: (1) *Input & Geometry Integrity* (3 checks: source schema/bounds, V–E–F incidence, self-intersections), (2) *Topology & Closure Audit* (3 checks: edge reversals, pinch-aware shell closure, manifold vertex neighborhoods), (3) *Individual Block Validity* (3 checks: positive signed volume, connectedness, outward/inward shell orientation), and (4) *Global Partition Integrity* (5 checks: duplicate blocks, interior overlaps, 1:1 coverage bijection, volume balance, and interface consistency). Any opt-in bounded repair must pass full verification-gated approval (post-repair re-verification) prior to promotion.
+
+The benchmark suite spans five targeted families: (i) canonical analytical partitions (`SV-T00`–`T05`) and ultra-thin slabs (`SV-T06`+); (ii) multi-plane degeneracy and micro-gap stress tests (`SV-D01`, `D02`, `SV-C01`–`C04`, `SV-G01`–`G05`); (iii) enclosed cavities, open 3D rock bridges, and area conservation (`SV-M01`, `M02`, `SV-E01`–`E04`); (iv) order, representation, scale, rotation, and large-coordinate invariance (`SV-I01`–`I04`, `SV-R01`–`R04`); and (v) concave `OCCT` excavation carving, lineage tracking, and `p4.v1` round-trip integrity.
+
+== Dual-Method Equivalence and End-to-End Engineering Integrity
+
+To establish why `M2` (primary production) and `M1` (optional orthogonal oracle) should agree—and how that agreement translates into practical engineering trust—we formalize the target partition and both algorithmic paths concisely.
+
+Given a bounded rock domain $Omega subset RR^3$ and finite planar polygonal fractures $cal(J) = {F_1, dots, F_m}$ with union $cal(F) = union.big_(j=1)^m F_j$, define the ground-truth block partition from the connected components ${C_1, dots, C_K}$ of $Omega backslash cal(F)$ as
+$ cal(P)^*(Omega, cal(J)) = { B_i^* = overline("int"(C_i)) mid(|) i = 1, dots, K }. $
+Taking the closure of each interior retains genuine 3D rock volumes while preserving non-separating internal fractures (rock bridges) without generating zero-thickness phantom faces.
+
+*Bottom-Up B-Rep Convergence (`M2`, Primary):* Constructing $V -> E -> F(theta_"min") -> S(phi_"min")$ boundaries directly from finite fractures and enforcing one-to-one opposite half-edge cancellation,
+$ sum_(f in S) partial f = 0 quad (e_(i j) + e_(j i) = 0), $
+ensures closed, consistently oriented shells. Combined with the four-pillar validity conditions (positive signed volume $V_i > 0$, non-intersecting closed shells, disjoint interiors $"int"(B_i) inter "int"(B_k) = diameter$, and full-domain balance $sum V_i = V_Omega$) and no artificial cuts, the resulting partition satisfies $cal(P)^("M2") = cal(P)^*$.
+
+*Top-Down INF-Merge Convergence (`M1`, Optional Oracle):* Subdividing $Omega$ by supporting infinite planes $cal(H) = {H_1, dots, H_m}$ ($F_j subset.eq H_j$) yields convex elementary cells $cal(C) = {c_1, dots, c_M}$ forming a strict refinement $cal(C) prec.eq cal(P)^*$ with no fracture crossing any cell interior. Merging adjacent cells strictly across virtual (non-fracture) shared faces $f_(a b) = c_a inter c_b$,
+$ c_a ~ c_b <==> "area"(f_(a b) inter cal(F)) = 0, $
+and forming equivalence classes under the transitive closure $~^*$ eliminates all virtual cuts while preserving real finite-fracture and exterior boundaries, giving $cal(P)^("M1") = { union.big_(c in [c]) c mid(|) [c] in cal(C) \/ (~^*) } = cal(P)^*$.
+
+*Dual-Method Equivalence and Practical Role Separation:* Under exact geometry, both opposite algorithmic paths converge to the same invariant target:
+$ cal(P)^("M2") = cal(P)^* = cal(P)^("M1") ==> cal(P)^("M2") = cal(P)^("M1"). $
+Because their failure modes are orthogonal (`M2`: missing traces, open or duplicate shells; `M1`: unmerged virtual faces or erroneous merges across real fractures), achieving a 1:1 bijection (block count, volume, centroid, AABB, and boundary-role areas) provides strong evidence against accidental agreement on an invalid partition. In practice, `M2` runs standalone in production behind the 14-check gate, while `M1` serves as an optional verification oracle on benchmarks and high-risk models where its combinatorial intermediate-cell count remains tractable.
+
+Connecting this equivalence proof to four operational guarantees establishes end-to-end engineering integrity across theory and implementation: (i) *fail-safe abstention* (`UNCERTAIN`/`UNSUPPORTED`) near `float64` limits; (ii) *order and coordinate invariance* across permutations, rotations, and origin shifts; (iii) *self-diagnostic fault detection* via adversarial fault injection including $Delta V = 0$ compensating errors; and (iv) *transparent auditing of shared components* (input parsing, volume integration, and the verification engine itself) anchored separately against analytical benchmarks (`T00`–`T06` and exact four-plane concurrence).
+
+#figure(
+  image("images/fig3_brep_topological_hierarchy_v2.svg", width: 100%),
+  caption: [Four-tier B-Rep topological hierarchy and local 2D plane projection: (a) projecting finite planar polygonal fractures onto local orthonormal frames $(u, v)$ to minimize 3D floating-point drift; (b) vertices ($V$), opposite directed half-edges ($E$), closed CCW faces ($F$), and multi-shell blocks ($B$).],
+  placement: auto,
+) <fig:3>
+
+#figure(
+  image("images/fig4_deterministic_tracing_edge_cancellation_v2.svg", width: 100%),
+  caption: [Deterministic topological tracing and half-edge cancellation: (a) local 2D minimal CCW face-loop extraction ($theta_"min"$) and 3D right-turn dihedral shell stitching ($phi_"min"$, with pinch-edge 1:1 pairing); (b) $O(1)$ half-edge cancellation bucket confirming balanced opposite-edge multiplicity (`bucket.is_empty() == True`) for watertight closure.],
+  placement: auto,
+) <fig:4>
+
+#figure(
+  image("images/fig5_self_healing_engine_workflow_v2.svg", width: 100%),
+  caption: [Zero-snapping input preservation and policy-guarded opt-in bounded repair / regularization workflows: (a) opt-in bounded micro-gap vertex recomputation (`RECOMPUTE_SHARED_VERTEX`), (b) dangling-edge masking preserving intact rock bridges via `EmbeddedFracturePatch`, and (c) degeneracy-profile coplanar patch overlay alignment (`ALIGN_COPLANAR_BOUNDARY`). Destructive bridge-closing or sliver-collapsing edits are rejected.],
+  placement: auto,
+) <fig:5>
+
+#figure(
+  image("images/fig6_4pillar_verification_protocol_v2.svg", width: 100%),
+  caption: [Four-pillar verification protocol separating candidate block generation, independent 14-check watertightness/coverage/non-overlap gates (with illustrative schematics for each pillar), adversarial fault-injection auditing, and deterministic four-way approval control (`SUCCESS`, `FAIL`, `UNCERTAIN`, `UNSUPPORTED`).],
+  placement: auto,
+) <fig:6>
+
+#figure(
+  image("images/fig7_solver_serialization_contact_search_v2.svg", width: 100%),
+  caption: [Excavation tagging, lineage tracking, and solver-neutral `rockblocks-json-npz` (`p4.v1`) serialization connecting verified polyhedral block partitions to downstream discontinuum and block-based solver initialization. Rather than relying on tolerance-sensitive geometric face-pair re-intersection at $t = 0$, the bundle provides pre-verified $O(1)$-indexed topological contact adjacency (`block_a ↔ block_b`), boundary-role tags, and SHA-256-verified zero-pickle binary arrays.],
+  placement: auto,
+) <fig:7>
+
+
+= Results and Discussion
+
+== Boundary Consistency and Block Validity (Soundness and Closure)
+
+To evaluate whether the proposed framework consistently constructs closed, watertight, non-overlapping, and domain-complete 3D rock blocks from finite planar polygonal fracture networks (RQ1 and RQ3), we organize the Section 4.1 experiments across four explicitly defined capability profiles: the *Core (general-position)* profile (non-parallel intersections, single-shell blocks, strict zero-snapping preservation), the *Degeneracy-Enabled* profile (coplanar overlay and multi-surface vertex/edge consolidation), the *Multi-Shell* profile (cavity containment for nested blocks), and the *Post-Approval Re-Embedding* stage (area-conserving fracture restoration on verified blocks). Every approved partition is checked both by the operational 14-check verification gate (`VerificationService`) and by an independent geometry verifier that reconstructs polyhedra from vertex coordinates to enforce a one-to-one spatial bijection against analytical regions. Table @tab:sec41_matrix defines each benchmark case, its active profile, its verified quantitative outcome, and its corresponding repository suite identifier for reproducibility. All 59 automated verification and fault-injection tests in this suite passed (0 failed, 0 skipped) under the `float64` Python geometry backend.
+
+#let tab_sec41 = table(
+  columns: (1.55fr, 1.05fr, 2.35fr, 0.95fr),
+  inset: 4.5pt,
+  align: (left, left, left, left),
+  stroke: 0.5pt + luma(160),
+  table.header([*Benchmark Case*], [*Profile*], [*Key Verified Outcome*], [*Suite ID*]),
+  [Canonical & non-orthogonal cuts],
+  [Core],
+  [All blocks match analytical regions 1:1; non-orthogonal case yields 4 blocks ($0.045, 0.225, 0.275, 0.455$ m#super[3]), $C_4$ cycle, 14/14 PASS],
+  [`SV-T00`–`T05`],
+
+  [4-plane point & 3-plane line concurrence],
+  [Core / Degeneracy],
+  [Core safely rejects (`UNSUPPORTED`); Degeneracy yields 14 blocks (max err. $4.16 times 10^(-17)$ m#super[3]) and 6 columnar blocks (0 slivers)],
+  [`SV-D01`, `D02`],
+
+  [Fault-injection & compensating error],
+  [Core (audit)],
+  [Open, reversed, duplicate, missing, and compensating defects (exact $Sigma V = 1.000$ m#super[3]) are all blocked],
+  [`UT-VER-001`–`009`],
+
+  [Thin-slab thickness sweep ($10^(-1)$–$10^(-9)$ m)],
+  [Core],
+  [3 blocks exact down to $t = 10^(-8)$ m (rel. err. $5.02 times 10^(-9)$); $t lt.eq 3 times 10^(-9)$ m safely flagged `UNCERTAIN`],
+  [`SV-T06`+],
+
+  [Rock-bridge gap sweep ($10^(-1)$–$10^(-9)$ m, 0)],
+  [Degeneracy],
+  [Intact single block ($1.000$ m#super[3]) across all $g gt.eq 10^(-9)$ m; splits into 2 blocks only at true contact $g = 0$ m],
+  [`SV-C01`–`C04`],
+
+  [Acute-wedge angle sweep ($30 degree$–$10^(-5 degree)$)],
+  [Core],
+  [4 blocks preserved down to $3 times 10^(-5 degree)$ (rel. err. $2.04 times 10^(-10)$); $10^(-5 degree)$ safely flagged `UNCERTAIN`],
+  [Sec. 4.1 sweep],
+
+  [Bounded-repair policy guards],
+  [Degeneracy],
+  [Zero snapping in preservation mode; proposals exceeding $epsilon_"snap"$ or closing rock bridges rejected],
+  [`SV-G01`–`G05`],
+
+  [Enclosed tetrahedron cavity & 101-pt scan],
+  [Core / Multi-Shell],
+  [Core rejects (`UNSUPPORTED`); Multi-Shell yields $47/48 + 1/48 = 1.000$ m#super[3], 0 overlap/gap along diagonal],
+  [`SV-M01`, `REG-001`],
+
+  [Open 3-face fracture & 4-joint balance],
+  [Multi-Shell + Re-Emb.],
+  [Preserves 1 intact block ($1.000$ m#super[3]) with $0.375 "/" 0.375$ m#super[2] embedded; 4-joint residual $0.00$ m#super[2]],
+  [`SV-M02`, `SV-E01`–`E04`],
+)
+
+#figure(
+  tab_sec41,
+  kind: table,
+  caption: [Nomenclature, capability profiles, quantitative outcomes, and repository suite IDs for Section 4.1 verification (59/59 automated tests passed).],
+  placement: auto,
+) <tab:sec41_matrix>
+
+=== Multi-Plane Concurrence Accuracy and Fault-Injection Audit
+
+Multi-plane intersections (Fig.~@fig:2(c)) pose a fundamental numerical challenge in finite-precision geometry: even when four cutting planes coincide at one exact mathematical point $p^*$ with zero input error, solving the four distinct triple-plane combinations $binom(4, 3) = 4$ in `float64` produces separated intersection estimates. Fig.~@fig:8(a) sweeps the z-rotation angle $phi in [0 degree, 90 degree]$ (tilted $20 degree$ about $x$) on this exact four-plane concurrence model (`SV-D01`). Across generic orientations, the maximum pairwise vertex spread fluctuates on the order of machine epsilon ($epsilon_"mach" = 2.22 times 10^(-16)$ m; e.g., $1.86 times 10^(-16)$ m at $phi = 30 degree$, shown in the inset). Under the Core profile without multi-surface consolidation, both the rotated four-plane model and the three-plane collinear axis model (`SV-D02`) terminate safely with `UNSUPPORTED` (`UNSUPPORTED_MULTI_SURFACE_EVENT`). Enabling multi-surface consolidation merges all four planes into a single interior vertex ($gt.eq 4$ incident planes) and reproduces the exact 14-block volume profile ($6 times 1/48$, $6 times 5/48$, and $2 times 1/8$ m#super[3]\; $Sigma V = 1.000$ m#super[3]) with maximum relative error $6.66 times 10^(-16)$ ($lt.eq 3 epsilon_"mach"$) and maximum absolute error $4.16 times 10^(-17)$ m#super[3] across all 14 blocks (Fig.~@fig:8(b)).
+
+Fig.~@fig:8(c)–(d) quantifies why scalar volume conservation cannot substitute for independent spatial auditing. In Fig.~@fig:8(c), a parametric compensating-error sweep places two blocks $[0, 0.5 + delta]$ and $[0.5 - delta, 1 - 2 delta]$ inside $[0, 1]^3$ ($delta in [0.02, 0.16]$ m; $delta = 0.10$ m reproduces canonical `UT-VER-006`). For every $delta > 0$, total volume equals $1.000$ m#super[3] identically ($|Sigma V - 1| = 0$, causing `volume_balance` to return `PASS`), yet the hidden interior overlap and missing void both equal $2 delta$ m#super[3] and are caught (`FAIL`) by the overlap and coverage checks at every tested $delta$. Fig.~@fig:8(d) reports the live 6$times$5 fault-injection audit matrix across valid, open-shell, reversed-face, duplicate-block, missing-half, and compensating-error models, confirming that no defective geometry passes all required gates.
+
+#figure(
+  image("images/fig8_multi_intersection_and_compensating_error.svg", width: 100%),
+  caption: [Multi-plane concurrence accuracy and fault-injection verification (Table @tab:sec41_matrix): (a) measured `float64` maximum vertex spread among the four $C(4,3)$ triple-plane intersections of exact four-plane concurrence across rotation angle $phi in [0 degree, 90 degree]$ (inset: split vertices at $phi = 30 degree$, spread $1.86 times 10^(-16)$ m); (b) extracted 14-block volume profile $V_i$ overlaid on the analytical exact solution $V_i^*$ ($6 times 1/48$, $6 times 5/48$, and $2 times 1/8$ m#super[3]\; max relative error $6.66 times 10^(-16) lt.eq 3 epsilon_"mach"$\; inset: exploded 3D partition); (c) parametric compensating-error sweep where $|Sigma V - 1| = 0$ passes volume checking while overlap and missing void ($2 delta$) are caught across all $delta > 0$; (d) live 6$times$5 fault-injection audit matrix highlighting the compensating-error row (`Vol. = PASS`, `Overlap/Cover. = FAIL`).],
+  placement: auto,
+) <fig:8>
+
+=== Length, Gap, and Dihedral-Angle Resolution Limits
+
+Tolerance-based reconstruction faces an intrinsic trade-off when a single uniform snapping threshold is used (Fig.~@fig:2(a)): any fixed threshold $epsilon$ either collapses valid thin blocks ($t < epsilon$) or seals intact rock bridges ($g < epsilon$). To characterize the proposed input-preserving pipeline without arbitrary single-point tuning, Fig.~@fig:9 performs three live multi-decade parameter sweeps. Across 17 thin-slab thicknesses spanning $t in [10^(-9), 10^(-1)]$ m (Fig.~@fig:9(a)–(b)), the framework extracts all 3 blocks accurately down to $t = 10^(-8)$ m, with relative volume error $|V_"min" - t| \/ t$ scaling cleanly along the expected `float64` slope $-1$ ($O(epsilon_"mach") \/ t$): from $2.78 times 10^(-16)$ at $t = 10^(-1)$ m to $2.88 times 10^(-11)$ at $t = 10^(-6)$ m and $5.02 times 10^(-9)$ at $t = 10^(-8)$ m. At $t lt.eq 3 times 10^(-9)$ m, rather than collapsing the slab into 2 blocks, the predicate guard transitions safely to `UNCERTAIN`.
+
+In the companion coplanar rock-bridge sweep (Fig.~@fig:9(c)), the intact single-block volume ($1.000$ m#super[3]) is preserved across all positive gaps from $g = 10^(-1)$ m down to $g = 10^(-9)$ m—avoiding the premature over-fragmentation exhibited by a uniform 5 μm snap baseline—and splits into 2 blocks only at exact geometric contact $g = 0$ m. Finally, Fig.~@fig:9(d) evaluates angular resolution via an acute-wedge dihedral-angle sweep from $theta = 30 degree$ down to $10^(-5 degree)$. Relative volume error again follows the $O(epsilon_"mach") \/ theta$ scaling law—exact ($0.0$) at $30 degree$ and $10 degree$, $4.10 times 10^(-13)$ at $0.01 degree$, and $2.04 times 10^(-10)$ at $3 times 10^(-5 degree)$ ($0.108''$)—before safely triggering the `UNCERTAIN` guard at $10^(-5 degree)$. Consistent with these geometric limits, bounded-repair policy tests (`SV-G01`–`G05`) confirm that zero snapping occurs in preservation mode, vertex-recomputation proposals exceeding the snap limit are rejected, and destructive bridge-closing proposals are blocked even at $0.1 epsilon_"snap"$.
+
+From an engineering perspective, preserving sub-micrometer slabs or $3 times 10^(-5 degree)$ wedges does *not* imply that such slivers should be passed unmodified into explicit dynamic DEM time-stepping, where they would collapse the critical timestep. Rather, under the two-tier architecture articulated in Section 2.3, Layer 1 certifies geometric ground truth without silent distortion; solver-specific simplifications such as small-block merging #cite(<Tian2026>) or convex sub-meshing can then be applied transparently as opt-in Layer 2 post-processing steps tailored to the target physics (e.g., DEM dynamics versus fracture-flow or localized rock-bridge stability analysis).
+
+#figure(
+  image("images/fig9_micro_resolution_contrast.svg", width: 100%),
+  caption: [Multi-decade geometric and numerical resolution sweeps (49 live engine evaluations; Table @tab:sec41_matrix): (a) thin-slab minimum block volume $V_"min"$ versus thickness $t in [10^(-9), 10^(-1)]$ m; (b) relative volume error $|V_"min" - t| \/ t$ following $O(epsilon_"mach") \/ t$ down to $t = 10^(-8)$ m before transitioning to the `UNCERTAIN` guard at $t lt.eq 3 times 10^(-9)$ m; (c) coplanar rock-bridge gap sweep preserving 1 intact block for all $g gt.eq 10^(-9)$ m and splitting only at exact contact $g = 0$ m (contrasted with a uniform 5 μm snapping reference); (d) acute-wedge dihedral-angle error following $O(epsilon_"mach") \/ theta$ down to $3 times 10^(-5 degree)$ with safe `UNCERTAIN` transition at $10^(-5 degree)$.],
+  placement: auto,
+) <fig:9>
+
+=== Multi-Shell Cavities, Open 3D Rock Bridges, and Fracture Area Conservation
+
+Fig.~@fig:10 evaluates nested containment and non-separating finite-fracture preservation (Fig.~@fig:2(b)). In the enclosed-tetrahedron cavity benchmark (`SV-M01`), four finite triangular fractures bound a tetrahedron ($1/48$ m#super[3]) completely inside $[0, 1]^3$. A single-shell assumption omits the inner cavity boundary and double-counts the cavity volume ($1.000 + 1/48 = 1.0208$ m#super[3], $+2.08\%$ overlap); accordingly, the Core profile rejects this input safely (`UNSUPPORTED_MULTIPLE_SHELLS`). Under the Multi-Shell profile (Fig.~@fig:10(a)), the host block subtracts the cavity shell ($47/48$ m#super[3]) to match exact total volume $1.000000$ m#super[3]. A live 101-point `point_in_block` scan ($Delta s = 0.01$ m) along the cube diagonal $(s, s, s)$ for $s in [0, 1]$ m (Fig.~@fig:10(b)) confirms strictly mutually exclusive classification across the analytical cavity interval $s in [0.25, 5/12]$ m (`0` doubly occupied points, `0` unassigned points).
+
+Removing one triangular face (`BCD`) yields an open 3-face fracture network (`SV-M02`) with $0.375$ m#super[2] total area (Fig.~@fig:10(c)). Extending its three supporting planes infinitely—as in persistent-plane slicing—artificially over-fragments the intact rock mass into 8 blocks (volumes ranging from $1/64$ to $27/64$ m#super[3]), whereas prune-and-forget cleanup retains 1 block while erasing 100% of the internal fracture area. In contrast, combining Multi-Shell reconstruction with Post-Approval Re-Embedding preserves the single intact block ($1.000$ m#super[3]) and retains 100% of the internal triangle area ($0.375 "/" 0.375$ m#super[2], residual $0.00$ m#super[2]). Across the four-joint mixed-boundary area-balance test (`SV-E04`: shared, mixed, exposed, and exterior joints), Fig.~@fig:10(d) confirms exact area conservation: source area $4.50$ m#super[2] equals unique embedded area $2.50$ m#super[2] plus exterior excluded area $2.00$ m#super[2] with zero residual ($0.00$ m#super[2]).
+
+#figure(
+  image("images/fig10_cavity_bridge_embedding_contrast.svg", width: 100%),
+  caption: [Multi-shell cavity containment, open 3D fracture partitioning, and area conservation (Table @tab:sec41_matrix): (a) Multi-Shell 3D cutaway of the enclosed tetrahedron cavity host ($47/48$ m#super[3]) and inner tetrahedron ($1/48$ m#super[3]) showing the diagonal scan line $(s, s, s)$ with entry/exit markers at $s = 0.25$ and $0.42$ m; (b) dual-track live 101-point `point_in_block` scan ($Delta s = 0.01$ m) separating host and inner membership across $[0.25, 5/12]$ m (`0` overlaps, `0` gaps); (c) equal-volume ($1.000$ m#super[3]) stacked comparison for the open 3-face fracture showing persistent-plane extension (1 column sliced into 8 artificial blocks) versus the proposed finite-joint partition (1 intact block retaining $0.375 "/" 0.375$ m#super[2] embedded area; inset: open 3-face geometry); (d) two-column stacked fracture area conservation for the four-joint mixed-boundary test ($2.50$ m#super[2] embedded vs. $2.00$ m#super[2] exterior excluded; source $4.50$ m#super[2], residual $0.00$ m#super[2]).],
+  placement: auto,
+) <fig:10>
+
+== Order, Representation, and Transformation Invariance and Dual-Method Cross-Verification
+
+A deterministic block-extraction pipeline must produce identical spatial partitions regardless of input ordering, surface orientation encoding, or rigid coordinate representation, and must verify completeness independently of any single tracing algorithm. Table @tab:sec42_invariance summarizes 49 invariance experiments together with the seven-case dual-method benchmark (`T00`–`T06`), visualized in Fig.~@fig:11.
+
+#let tab_sec42 = table(
+  columns: (2.3fr, 0.8fr, 2.7fr, 1.3fr),
+  inset: 4.5pt,
+  align: (left, center, left, left),
+  stroke: (x, y) => 0.4pt + luma(160),
+  [*Verification Family*], [*Trials*], [*Key Quantitative Outcome*], [*Suite ID*],
+  [Joint input permutations (`T04`, `T05`)], [8], [100% adjacency match; max $|Delta V| = 0.0$ m#super[3]], [`SV-I01`],
+  [Polygon loop start shifts (`T04`, `T05`)], [6], [100% adjacency match; max $|Delta V| = 0.0$ m#super[3]], [`SV-I02`],
+  [Full & partial normal reversals], [6], [100% outward shells; max $|Delta V| = 0.0$ m#super[3]], [`SV-I03`],
+  [Source-ID renaming (`T02`, `T05`)], [2], [100% provenance preserved; max $|Delta V| = 0.0$ m#super[3]], [`SV-I04`],
+  [Length-scale sweep ($10^(-3)$–$10^(3)$ m)],
+  [7],
+  [8 blocks exact; max rel. err. $1.11 times 10^(-16) < epsilon_"mach"$],
+  [`SV-R04`],
+
+  [3D rotation sweep ($0 degree$–$330 degree$)],
+  [12],
+  [4 blocks preserved; rel. err. $2.44 times 10^(-16)$–$2.00 times 10^(-15)$],
+  [`SV-R03`],
+
+  [Origin shift ($10^(0)$–$10^(7)$ m)],
+  [8],
+  [Raw `UNCERTAIN` at $gt.eq 10^(4)$ m; centered valid to $10^(6)$ m],
+  [`SV-R01`, `R02`],
+
+  [Dual-method parity (`T00`–`T06`)],
+  [7],
+  [7/7 exact block counts; max $|Delta V| = 3.33 times 10^(-16)$ m#super[3]],
+  [`M1` / `M2`],
+)
+
+#figure(
+  tab_sec42,
+  kind: table,
+  caption: [Summary of invariance sweeps and canonical dual-method cross-verification (`M1`: optional top-down infinite-plane BSP + finite-extent merge oracle; `M2`: primary bottom-up finite-joint B-Rep reconstruction engine).],
+  placement: auto,
+) <tab:sec42_invariance>
+
+Across all 22 input-order and representation trials—covering joint permutations, polygon start-vertex shifts, full and partial normal reversals, and source-identifier renaming—both block counts and block-to-block adjacency graphs match 100% with bitwise-identical block volumes (max $|Delta V| = 0.0$ m#super[3], Table @tab:sec42_invariance). Scaling the three-cut domain `T04` across six orders of magnitude ($L in [10^(-3), 10^(3)]$ m, Fig.~@fig:11(a)) maintains relative dimensionless volume error strictly below machine epsilon ($0.0$ for $L lt.eq 0.1$ m and $1.11 times 10^(-16)$ for $L gt.eq 1$ m), while rotating the non-orthogonal benchmark `T05` through twelve 3D orientations ($phi in [0 degree, 330 degree]$, tilted $20 degree$ about $x$, Fig.~@fig:11(b)) keeps relative error within $2.4$–$20.0 times 10^(-16)$ ($1.1$–$9.0 times epsilon_"mach"$).
+
+Fig.~@fig:11(c) characterizes coordinate cancellation under large rigid translations $Delta in [10^(0), 10^(7)]$ m (representative of UTM mine-survey coordinates). Without centering, the solver accepts offsets up to $10^(3)$ m and safely flags `UNCERTAIN_COORDINATE_RANGE` at $Delta gt.eq 10^(4)$ m. Enabling work-origin centering unlocks a $+1,000 times$ translation range through $Delta = 10^(6)$ m, where relative volume error grows linearly as $O(Delta dot epsilon_"mach")$ yet remains $1.51 times 10^(-10)$ at $10^(6)$ m—roughly $70 times$ below the verification tolerance ($epsilon_"vol" = 10^(-8)$). At $Delta = 10^(7)$ m (exceeding Earth's radius), input coplanarity quantization exceeds tolerance and the system terminates safely with `UNSUPPORTED` rather than producing corrupted blocks.
+
+Finally, Fig.~@fig:11(d) establishes cross-verification parity across all seven canonical benchmarks (`T00`–`T06`, including the 1 μm thin-slab case `T06`) between the primary engine `M2` and the optional oracle `M1`, confirming the dual-method equivalence established in Section 3.7. All seven cases match exactly (`1, 1, 2, 1, 8, 4, 3` blocks) with maximum volume discrepancy $3.33 times 10^(-16)$ m#super[3].
+
+#figure(
+  image("images/fig11_invariance_and_dual_method.svg", width: 100%),
+  caption: [Order, representation, and transformation invariance and dual-method parity (Table @tab:sec42_invariance): (a) six-decade length-scale sweep ($L in [10^(-3), 10^(3)]$ m, linear error scale showing exact `0.0` for $L lt.eq 0.1$ m and $1.11 times 10^(-16) < epsilon_"mach"$ above; 22 order/representation invariance trials summarized in Table @tab:sec42_invariance); (b) standalone full-circle 3D rotation sweep ($phi in [0 degree, 330 degree]$, tilted $20 degree$ about $x$) on the same $10^(-16)$ scale ($2.4$–$20.0 times 10^(-16)$, i.e., $1.1$–$9.0 times epsilon_"mach"$); (c) large-coordinate origin-shift recovery contrasting the uncentered baseline (`UNCERTAIN` at $Delta gt.eq 10^(4)$ m) against work-origin centering (unlocking $+1,000 times$ range through $10^(6)$ m, still $approx 70 times$ below $epsilon_"vol" = 10^(-8)$, and safely `UNSUPPORTED` at $10^(7)$ m due to input quantization); (d) log-log 1:1 volume parity across all `20` blocks of canonical benchmarks `T00`–`T06` including the 1 μm thin slab `T06` (7/7 exact block counts, max $|Delta V| = 3.33 times 10^(-16)$ m#super[3]).],
+  placement: auto,
+) <fig:11>
+
+== Real-Scale Finite-DFN Reconstruction, Excavation Interaction, and Solver Serialization
+
+Rock-bridge preservation and internal-fracture retention at the micro-scale were quantified in Section 4.1.2–4.1.3 (Fig.~@fig:9–Fig.~@fig:10), confirming zero false bridge closure down to $g = 10^(-9)$ m and 100% embedded area retention (`0.375 / 0.375` m#super[2]) for non-separating open 3D fractures. To test scalability, real-world degeneracy resilience, and downstream engineering utility, the pipeline is evaluated on the real-scale `tundemo_204` benchmark: a $20 times 20 times 20$ m (8,000.0 m#super[3]) rock mass intersected by 26 finite-extent planar polygonal fractures and excavated by an arched tunnel using the OpenCASCADE (`OCCT`) Boolean engine (Fig.~@fig:12(a)). The approved 557-block assembly includes `67` non-convex blocks—both tunnel-carved blocks and pure finite-joint concave blocks such as Block `#343` ($2.43$ m#super[3], zero excavation faces, $270 degree$ re-entrant dihedral edge, $V \/ V_"hull" = 0.77$), confirming geometry that requires non-convex representation without virtual extensions.
+
+Independent execution of `M1` (oracle) and `M2` (primary) yields identical pre-excavation (`567 == 567` blocks) and post-excavation (`557 == 557` blocks) partitions passing all 14 verification gates. Across all 557 blocks spanning ten orders of magnitude in volume—from $4.22 times 10^(-8)$ m#super[3] slivers to $325.65$ m#super[3] intact blocks—Fig.~@fig:12(b) confirms 1:1 volume parity along $V_"M2" = V_"M1"$ (median relative difference $4.09 times 10^(-15)$, 95th percentile $6.37 times 10^(-14)$, maximum $1.52 times 10^(-12)$, total-volume difference $7.28 times 10^(-12)$ m#super[3]). Surface areas agree identically across all three boundary roles (Fig.~@fig:12(c); max $|Delta A| = 1.1 times 10^(-11)$ m#super[2]): `JOINT_INTERFACE` (6,409.86 m#super[2]), `ORIGINAL_EXTERIOR` (2,253.92 m#super[2]), and `EXCAVATION_FREE_FACE` ($663.45$ m#super[2] across `417` faces).
+
+Critically, the cumulative fracture sweep $k in [2, 26]$ (Fig.~@fig:12(d)) demonstrates the practical diagnostic power of pairing directed half-edge auditing with the optional `M1` oracle. During development, an unguarded `float64` dihedral-angle noise of $+10^(-16)$ rad at a pinch edge caused `M2` at $k = 23$ to misclassify a valid separating face as a zero-angle slit and drop one block (`351` vs. `352` in `M1`)—an error that passed volume conservation alone. Cross-verification against `M1` immediately isolated $k = 23$; after enforcing face-ID exclusion and `angle_tolerance` filtering on $0 degree "/" 2 pi$ pinch pairings, both engines converged identically through $k = 26$ (`567 == 567`).
+
+#figure(
+  image("images/fig12_tundemo204_dual_method_parity.svg", width: 100%),
+  caption: [Real-scale `tundemo_204` dual-method parity ($20 times 20 times 20$ m, 26 finite joints, arched `OCCT` tunnel): (a) clean boundary-only 4-color 3D render of the approved 557-block `M2` post-excavation model alongside isolated non-convex finite-joint Block `#343` ($2.43$ m#super[3], zero excavation faces, Z-buffer shaded 3D view showing the $270 degree$ concave notch and red re-entrant edge, $V \/ V_"hull" = 0.77$); (b) 1:1 log-log volume comparison across all 557 blocks spanning ten orders of magnitude (median relative difference $4.09 times 10^(-15)$, 95th percentile $6.37 times 10^(-14)$, maximum $1.52 times 10^(-12)$); (c) boundary-role total surface area parity across joint interfaces, exterior faces, and excavation free faces (`417` faces, $663.45$ m#super[2]); (d) cumulative fracture sweep $k in [2, 26]$ highlighting the pre-fix $k = 23$ defect (`351` vs. `352`) caught by cross-verification prior to final `567 == 567` convergence.],
+  placement: auto,
+) <fig:12>
+
+Fig.~@fig:13 evaluates excavation lineage and concave tunnel carving. In `tundemo_204` (Fig.~@fig:13(a)), exact rock volume balance closes to zero residual (8,000.0 = 3,506.4 + 3,010.1 + 22.7 + 1,460.8 m#super[3]), with identical parent-to-child lineage between `M1` and `M2`: `458` unchanged blocks, `93` modified blocks, `3` split parents yielding `6` children, and `13` completely removed blocks ($18.3\%$ excavated volume). Across these classes, tunnel carving preferentially intersects larger blocks (median modified volume $7.37$ m#super[3] vs. $1.11$ m#super[3] unchanged). On the controlled oblique-joint benchmark `T05`, live concave horseshoe tunnel carving through `OCCT` (Fig.~@fig:13(b)) produces four valid watertight blocks with distinct excavation free-face and joint-cut provenance matching the analytical remaining volume exactly ($V = 0.89940$ m#super[3], $|Delta V| = 0.0$ m#super[3]).
+
+To provide a solver-independent foundation for discontinuum modeling, the solver-neutral `rockblocks-json-npz` (`p4.v1`) bundle format was verified via full export–import round-trip tests across three scales: `T02` ($28.5$ KB, $2$ ms write), `T05+OCCT` ($85.8$ KB, $3$ ms write), and full `tundemo_204` ($4.07$ MB comprising `model.json`, binary `geometry.npz`, and `lineage.json`; $90$ ms write). All three bundles pass SHA-256 manifest integrity verification and restore vertex coordinates with zero round-trip drift ($max |Delta x| = 0.0$ m), enabling direct $O(1)$-indexed initialization of pre-verified face-to-face contact adjacency without tolerance-sensitive face re-intersection at $t = 0$. Together with the verified `p4.v1` bundle, this post-approval carving workflow preserves non-convex finite-joint notches (e.g., Block `#343`), exact parent–child lineage, and explicit `EXCAVATION_FREE_FACE` provenance—capabilities absent from standalone VTK mesh exports.
+
+#figure(
+  image("images/fig13_excavation_lineage_and_bundle.svg", width: 100%),
+  caption: [Excavation lineage and concave carving verification: (a) equal-volume pre- versus post-excavation balance for `tundemo_204` (`458` unchanged, `93` modified, `3` split into `6` children, `13` removed / 1,460.8 m#super[3] excavated; residual $0.00$ m#super[3]); (b) Z-buffer shaded PyVista 3D view of live `OCCT` concave horseshoe tunnel carving through oblique `T05` blocks with tagged free faces (red) and internal oblique joints (teal), matching the exact remaining volume $0.89940$ m#super[3] ($|Delta V| = 0.0$ m#super[3]).],
+  placement: auto,
+) <fig:13>
+
+== Computational Cost, Four-Way Diagnostic Coverage, and Verification Summary
+
+Fig.~@fig:14 quantifies computational scaling, identifies pipeline bottlenecks, and reports verification outcomes across mutually exclusive diagnostic classes rather than a single pass/fail ratio. Along the `tundemo_204` prefix sweep $k in [2, 26]$ (Fig.~@fig:14(a)), `M1` and `M2` show comparable runtime through $k = 14$ (`63` blocks: $20.7$ s vs. $24.2$ s), after which `M2`'s total runtime reaches $357.1$ s at $k = 26$ (`567` blocks) compared with $83.4$ s for `M1` ($4.3 times$ faster at this fracture count). Importantly, two contextual factors explain this observation: first, the detailed profiling breakdown of `M2` at $k = 26$ ($364.3$ s total in a separate stage-level profiling run, Fig.~@fig:14(b)) shows that *pure geometric reconstruction accounts for only `145.1 s` (`39.8%`)*—block tracing (`62.8 s`, `17.2%`), vertex/edge construction (`29.3 s`, `8.1%`), shell grouping (`24.3 s`, `6.7%`), face tracing (`15.9 s`, `4.4%`), and intersections/overhead (`12.8 s`, `3.5%`)—whereas *independent post-extraction verification consumes `219.2 s` (`60.2%`)*. Second, $k = 26$ lies within the moderate-density regime where `M1`'s supporting-plane convex cell count $|cal(C)|$ remains tractable. In the worst case, a 3D arrangement of $k$ supporting infinite planes partitions the domain into up to $O(k^3)$ intermediate convex cells regardless of actual fracture size, whereas `M2` constructs intersection edges and faces only where finite polygons physically meet—explaining why `M1` is effective as an optional audit oracle at moderate $k$ while `M2` scales structurally with true local connectivity in denser finite-DFN networks.
+
+End-to-end pipeline comparison including `OCCT` tunnel carving (Fig.~@fig:14(c)) confirms that 3D Boolean carving dominates wall-clock cost (`1,353.7 s` on `M1` vs. `3,494.3 s` on `M2`, $2.6 times$ faster on `M1`), whereas metrics, VTK, and solver-bundle export remain negligible (`9.8 s` vs. `7.9 s`). These measurements reflect an unoptimized Python prototype and identify two clear priorities for future native-code (C++/Rust) acceleration—independent verification predicates and `OCCT` Boolean carving—while preserving the exact `p4.v1` data contract.
+
+Across `n = 134` structured paper-verification evaluations, the $4 times 4$ diagnostic confusion matrix (Fig.~@fig:14(d)) confirms `134/134` exact classification along the diagonal with zero misclassifications (`0` false approvals, `0` false failures):
+- `SUCCESS` (`109` / $81.3\%$): Valid geometries passing all required watertightness, coverage, non-overlap, and area-balance gates.
+- `FAIL` caught (`13` / $9.7\%$): Fault-injected defective models (including compensating-error sweeps where $Sigma V = 1.000$ m#super[3]) reliably blocked by independent spatial checks.
+- `UNCERTAIN` (`8` / $6.0\%$): Near-tolerance edge cases—ultra-thin slabs ($t lt.eq 3 times 10^(-9)$ m), extreme acute wedges ($theta = 10^(-5 degree)$), and uncentered extreme translations—explicitly flagged instead of forced into false approvals or false failures.
+- `UNSUPPORTED` (`4` / $3.0\%$): Out-of-scope inputs (Core-profile 4-plane concurrence, 3-plane collinear axis, enclosed cavity, and unavailable `OCCT`) refused upfront.
+
+#figure(
+  image("images/fig14_runtime_and_outcome_taxonomy.svg", width: 100%),
+  caption: [Computational cost and diagnostic coverage summary: (a) reconstruction runtime scaling versus cumulative finite joints $k in [2, 26]$ for `M1` (oracle) and `M2` (primary); (b) detailed `M2` stage-by-stage timing breakdown at $k = 26$ ($364.3$ s), showing independent verification accounts for $60.2\%$ (`219.2 s`) while pure geometric reconstruction accounts for $39.8\%$ (`145.1 s`); (c) end-to-end pipeline comparison including `OCCT` tunnel carving; (d) $4 times 4$ expected-versus-observed diagnostic confusion matrix across `n = 134` evaluations (`134/134` exact diagonal, `0` misclassifications).],
+  placement: auto,
+) <fig:14>
+
+#let tab_sec44 = table(
+  columns: (1.2fr, 2.2fr, 2.1fr, 1.3fr),
+  inset: 4.5pt,
+  align: (left, left, left, left),
+  stroke: (x, y) => 0.4pt + luma(160),
+  [*Verification Tier*], [*Scope Covered*], [*Primary Evidence*], [*Status*],
+  [Tier 1: Fast Unit & Regression],
+  [Core topology, predicates, `T06` sliver, `REG-001` pinch fix],
+  [`pytest` fast suite (`283` passed)],
+  [`283/283 PASS`],
+
+  [Tier 2: System & Invariance],
+  [Multi-plane, micro-resolution, cavity, area balance, invariance, `OCCT`, `p4.v1` I/O],
+  [Table @tab:sec41_matrix–Table @tab:sec42_invariance, Fig.~@fig:8–Fig.~@fig:11, Fig.~@fig:13],
+  [`100% PASS`],
+
+  [Tier 3: Real-Scale Parity],
+  [`tundemo_204` (`26` joints, arched tunnel), `M1` vs. `M2`],
+  [Fig.~@fig:12, Fig.~@fig:14 (`567 → 557` blocks)],
+  [`14/14 PASS`, 1:1 parity],
+)
+
+#figure(
+  tab_sec44,
+  kind: table,
+  caption: [Three-tier verification summary consolidating automated unit/regression testing, controlled system benchmarks, and real-scale dual-method parity.],
+  placement: auto,
+) <tab:sec44_summary>
+
+
+#figure(
+  tab_sec44,
+  kind: table,
+  caption: [Three-tier verification summary consolidating automated unit/regression testing, controlled system benchmarks, and real-scale dual-method parity.],
+  placement: auto,
+) <tab:sec44_summary>
+
+== External Comparison with Open-Source _UnBlocksgen_ and Existing Methods
+
+To complement internal `M1`/`M2` cross-verification with an external reference implementation, we compiled the open-source C++ library _UnBlocksgen_ v1.0 #cite(<Rasmussen2020>) natively on the same machine from its official _SoftwareX_ source (`ElsevierSoftwareX/SOFTX_2020_237`, linked with Coin-OR CLP) and executed a structured three-stage comparison (Table @tab:unblocksgen_cmp): (i) *persistent-cut parity* across four analytical cases, (ii) *finite-DFN paradigm trade-offs*, and (iii) *concave arched-tunnel excavation*.
+
+*Stage 1 — Persistent-cut parity (apples-to-apples baseline):* When all fractures are treated as infinite (persistent) planes, both frameworks match identically across every tested scale: orthogonal (`T04`, `8 == 8` blocks), non-orthogonal inclined (`T05`-oblique, `4 == 4` blocks), four-plane point concurrence (`SV-D01`, `14 == 14` blocks), a 1 μm thin slab (`T06`, `3 == 3` blocks under `minR = 10⁻⁹ m`; `2` under default `minR = 0.05 m`), and the *real-scale `tundemo_204` plane set* (`r = 40` m persistent span in _UnBlocksgen_ versus persistent supporting-plane BSP without merging in our baseline: *`747 == 747` blocks*, exact total volume `8,000.0000 m³`, `min = 4.22 × 10⁻⁸ m³`, `max = 325.65 m³`). This exact match across five persistent benchmarks verifies both our input conversion and the numerical fidelity of _UnBlocksgen_'s single-level C++ LP solver (`0.002–0.012 s` on canonical cases; `1.203 s` on `tundemo_204`).
+
+*Stage 2 — Effect of restoring finite fracture extents:* Keeping the exact same fracture planes and enforcing *finite fracture boundaries* isolates the core difference between the two paradigms. On non-penetrating test fractures (an interior circular disc $r = 0.2$ m and a half-span fracture $x <= 0.6$ m), _UnBlocksgen_ retains `2` convex halves ($0.5$ m#super[3] each) by extending planes across the domain, whereas our framework preserves `1` intact block ($1.000$ m#super[3]) and the intact rock bridge. On `tundemo_204` (pre-excavation), enforcing finite extents reduces our partition from `747` persistent cells to *`567` true finite-joint blocks*—eliminating `180` virtual-cut divisions (`−24.1%`) and retaining non-convex finite-joint notches such as Block `#343` ($V \/ V_"hull" = 0.77$) behind 14 independent verification checks.
+
+*Stage 3 — Concave tunnel excavation:* _UnBlocksgen_ excavates via triangulated OBJ meshes (`excavate_RockMass()`), splitting each intersected block along *every triangle's plane* before removing blocks whose centroids lie inside the excavation mesh. Applying the exact 38-vertex arched tunnel profile of `tundemo_204` yields the *identical excavated rock volume* (`1,460.7994 m³`, remaining `6,539.2006 m³`) in `4.58 s`. Because convex plane splitting fragments boundary blocks into multiple convex wedges, block count *increases* from `747` to `1,103` (`+356`, `+47.7%`) without boundary-role tags or parent–child lineage. By contrast, our post-verification `OCCT` Boolean carving keeps concave tunnel blocks intact (`567 → 557` blocks, `−10` net) while preserving explicit `EXCAVATION_FREE_FACE` provenance (`417` faces, `663.45 m²`), exact lineage, and SHA-256-verified `p4.v1` bundles. Together, these results highlight a clear engineering trade-off: _UnBlocksgen_ provides exceptional C++ LP throughput for persistent convex slicing workflows, whereas our framework delivers verified finite-boundary, non-convex, and excavation-provenance ground truth—while directly motivating future native-code acceleration of our Python/`OCCT` prototype.
+
+#let tab_unb = table(
+  columns: (2.05fr, 1.3fr, 0.85fr, 1.12fr, 0.85fr, 1.35fr),
+  inset: 3.8pt,
+  align: (left, left, center, right, right, left),
+  stroke: (x, y) => 0.4pt + luma(160),
+  [*Stage / Benchmark*], [*Method / Setting*], [*Blocks*], [*Vol. (m#super[3])*], [*Time (s)*], [*Observation*],
+  [S1: `T04` (3 ortho. cuts)], [`UnBlocksgen` (C++)], [8], [1.000000], [0.009], [Exact (`err = 0.0`)],
+  [S1: `T05` (2 oblique cuts)], [`UnBlocksgen` (C++)], [4], [1.000000], [0.003], [Exact (`err = 0.0`)],
+  [S1: `SV-D01` (4-plane conc.)], [`UnBlocksgen` (C++)], [14], [1.000000], [0.012], [Exact (`err = 0.0`)],
+  [S1: `T06` (1 μm slab)], [`UnBlocksgen` (strict)], [3], [1.000000], [0.002], [Exact (`err = 2.2e-16`)],
+  [S1: `T06` (1 μm slab)], [`UnBlocksgen` (default)], [2], [1.000000], [0.002], [Sliver filtered (`minR=0.05`)],
+  [S1: `tundemo_204` (persist.)], [`UnBlocksgen` (`r=40`)], [747], [8000.000], [1.203], [Exact `747 == 747`],
+  [S1: `tundemo_204` (persist.)], [Ours (BSP, no merge)], [747], [8000.000], [0.645], [Exact `747 == 747`],
+  [S2: Non-pen. disc ($r=0.2$)], [`UnBlocksgen` / Ours], [2 / 1], [1.000000], [0.001 / —], [Convex ext. vs. rock bridge],
+  [S2: `tundemo_204` (finite)], [Ours (`M2` / `M1`, Py)], [567], [8000.000], [357.1 / 83.4], [`−180` virtual cuts; 14/14 PASS],
+  [S3: `tundemo_204` (+tunnel)], [`UnBlocksgen` (OBJ)], [1103], [6539.201], [4.575], [`+356` wedges; no lineage],
+  [S3: `tundemo_204` (+tunnel)], [Ours (`OCCT`, Py)], [557], [6539.201], [3494.3], [`−10` net; role + lineage],
+)
+
+#figure(
+  tab_unb,
+  kind: table,
+  caption: [Three-stage quantitative comparison between open-source _UnBlocksgen_ v1.0 (C++ with Coin-OR CLP; #bare-cite(<Rasmussen2020>)) and the proposed framework (`M2` / `M1`). Stage 1 establishes exact parity across five persistent-cut cases—including real-scale `tundemo_204` (`747 == 747` blocks, `8,000.0 m³`); Stages 2–3 then isolate the exact effect of restoring finite fracture extents (`747 → 567` blocks) and concave `OCCT` tunnel carving (`567 → 557` vs. `747 → 1,103`, identical excavated volume `1,460.7994 m³`).],
+  placement: auto,
+) <tab:unblocksgen_cmp>
+
+Table @tab:feature_matrix situates the proposed framework qualitatively alongside representative published methods across geometry fidelity, numerical strategy, verification rigor, excavation provenance, and reproducibility. Commercial solvers (e.g., `3DEC`) and closed-source academic codes (_GeneralBlock_, _GeoSMA-3D_) are compared by published capability rather than direct execution because of licensing or source-availability constraints.
+
+#let tab_feat = table(
+  columns: (1.55fr, 0.72fr, 0.72fr, 0.75fr, 0.72fr, 0.78fr, 0.75fr, 0.75fr),
+  inset: 3.5pt,
+  align: (left, center, center, center, center, center, center, center),
+  stroke: (x, y) => 0.4pt + luma(160),
+  [*Method*], [*Non-Convex*], [*Rock Bridge*], [*No Snap Default*], [*Indep. Gate*], [*Excav. Lineage*], [*Bundle I/O*], [*Open Code*],
+  [#cite(<Yu2009>, form: "prose") / #bare-cite(<Xia2015>)], [Yes], [Yes], [—], [—], [—], [—], [No],
+  [#cite(<Jafari2013>, form: "prose")], [Yes], [Limited#super[a]], [—], [—], [—], [—], [No],
+  [#cite(<Boon2015>, form: "prose")], [Virt.#super[b]], [Virt.#super[b]], [LP], [—], [—], [—], [No],
+  [#cite(<Zheng2016>, form: "prose")], [Yes], [Yes], [Exact#super[c]], [—], [—], [—], [No],
+  [#cite(<Zheng2019>, form: "prose")], [Yes], [Yes#super[d]], [—], [—], [—], [—], [No],
+  [#cite(<Rasmussen2020>, form: "prose")], [No], [No], [Filter], [—], [—], [VTK], [Yes],
+  [#cite(<Yang2022>, form: "prose")], [Grid#super[e]], [Grid#super[e]], [Grid], [—], [—], [—], [No],
+  [#cite(<Tian2026>, form: "prose")], [Yes], [Merge#super[f]], [Merge], [—], [—], [—], [No],
+  [*This study (`M2`+`M1`)*], [*Yes*], [*Yes*], [*Yes*], [*14-chk*], [*Yes*], [*`p4.v1`*], [*Planned*],
+)
+
+#figure(
+  tab_feat,
+  kind: table,
+  caption: [Qualitative capability comparison across published 3D rock-block identification frameworks. #super[a]Regularization prunes dangling edges. #super[b]Virtual extensions carry intact-rock strength. #super[c]Exact rational arithmetic eliminates rounding drift. #super[d]Constructs interior fracture boundaries alongside outer shells. #super[e]Controlled by orthogonal virtual-grid resolution. #super[f]Applies small-block merging during conversion.],
+  placement: auto,
+) <tab:feature_matrix>
+
+
+= Conclusion
+
+This study presented a verification-oriented framework for 3D polyhedral rock block identification from finite planar polygonal fractures, uniting a strict zero-snapping input-preservation policy, directed half-edge B-Rep reconstruction (`M2`), an optional orthogonal BSP-and-merge oracle (`M1`), an independent 14-check verification gate, and integrity-checked solver-neutral serialization (`p4.v1`). Evaluating the framework across all four research questions yields the following conclusions:
+
+- *RQ1 (Soundness and Watertightness):* Across 59 automated verification and fault-injection tests (Table @tab:sec41_matrix), the pipeline constructs watertight, non-overlapping blocks under zero-snapping preservation—retaining thin slabs to $t = 10^(-8)$ m and acute wedges to $3 times 10^(-5 degree)$—while transitioning safely to `UNCERTAIN` or `UNSUPPORTED` near `float64` limits and out-of-scope degeneracies instead of forcing distorted geometry.
+- *RQ2 (Deterministic Uniqueness and Partition Completeness):* All 22 input-order and representation invariance trials achieve bitwise-identical volumes (`max |ΔV| = 0.0 m³`), scale/rotation sweeps stay near machine epsilon, and dual-method cross-verification (`M1` vs. `M2`) confirms exact 1:1 parity across `T00`–`T06` (`7/7` cases) and `tundemo_204` (`567 == 567` pre-excavation, `557 == 557` post-excavation, max relative volume difference $1.52 times 10^(-12)$).
+- *RQ3 (Rock-Bridge and Internal-Fracture Preservation):* Intact single-block connectivity is preserved across positive rock-bridge gaps down to $g = 10^(-9)$ m without premature snapping, and post-approval re-embedding preserves 100% of non-separating internal fracture area (`0.375 / 0.375 m²` in `SV-M02`; zero residual across `SV-E04`).
+- *RQ4 (Excavation Carving, Solver Serialization, and Four-Way Reporting):* Concave `OCCT` tunnel carving in `tundemo_204` achieves zero-residual volume balance and identical `M1`/`M2` lineage (`458` unchanged, `93` modified, `3` split into `6` children, `13` removed), `p4.v1` bundles round-trip with SHA-256 verification and zero coordinate drift, and `n = 134` diagnostic evaluations achieve `134/134` exact classification across `SUCCESS`, `FAIL`, `UNCERTAIN`, and `UNSUPPORTED`.
+
+Separating strict input-preserving reconstruction from independent verification prevents silent topological corruption before models reach downstream discontinuum or block-based solvers, while pairing directed half-edges with orthogonal oracle auditing catches subtle `10⁻¹⁶ rad` pinch-edge defects that scalar volume conservation misses. Key limitations of the current prototype include the verification and `OCCT` Boolean runtime bottlenecks (`60.2%` verification overhead in `M2` at $k = 26$, Python implementation), the absence of a higher-density ($k > 50$) crossover benchmark quantifying `M1`'s intermediate cell explosion, and restriction to finite planar polygonal inputs. Future work will address (i) native-code (C++/Rust) acceleration of verification predicates and Boolean carving for large-scale stochastic DFNs, (ii) higher-density `M1`/`M2` scalability crossover experiments, (iii) direct analytical handling of curved fracture boundaries (e.g., UEDs) without polygonal approximation, and (iv) optional Layer 2 solver adapters integrating small-block merging and convex sub-meshing for coupled hydro-mechanical excavation simulations.
+
+= Acknowledgements
+
+The authors gratefully acknowledge Prof. Jaejoon Song and Prof. Ki-Bok Min of Seoul National University, as well as Youngjin Shin, Juhwi Lim, and Jaehoon Jeong of Hyundai Engineering & Construction (Hyundai E&C), for generously providing the `tundemo_204` fracture-network and tunnel dataset used in this study.
+
+= Code and Data Availability
+
+The source code, automated verification suites (`UT-*`, `SV-*`, and `pytest` regression tests), benchmark definitions (`T00`–`T06` and `tundemo_204`), and scripts reproducing all figures and `p4.v1` bundles in this study are maintained in a Git repository (currently private during peer review; planned public release under an open-source license upon publication at `https://github.com/<OWNER>/<REPO_NAME>`, archived version tag `<vX.Y.Z>`).
+
+#bibliography("latex/refs.bib", style: "latex/apa.csl")

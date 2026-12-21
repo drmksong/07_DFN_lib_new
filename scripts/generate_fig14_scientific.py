@@ -324,7 +324,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_c.set_yticks([1, 10, 100, 1000, 10000])
     ax_c.set_ylabel("Wall-clock time (s)")
     ax_c.legend(loc="upper right", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
-    ax_c.text(0.03, 0.94, "M1 speedup:\n4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
+    ax_c.text(0.03, 0.94, "At k = 26 (567 blks):\nM1 4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
               ha="left", va="top", fontsize=5.1, fontweight="bold", color=TEAL,
               bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.08))
 

@@ -14,8 +14,8 @@
       <rect x="15" y="62.5" width="108" height="34" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
       <circle cx="24" cy="71.3" r="2.6" fill="#4A7EC7" stroke="#244675" stroke-width="0.5"/>
       <text x="30" y="73.5" font-size="7.1" font-weight="bold" fill="#111827">Geometry Input</text>
-      <text x="21" y="83.6" font-size="6.6" fill="#1F2937">Domain Ω &amp; planar finite</text>
-      <text x="21" y="92.0" font-size="6.6" fill="#1F2937">fractures J (incl. UEDs)</text>
+      <text x="21" y="83.6" font-size="6.6" fill="#1F2937">Domain Ω &amp; finite planar</text>
+      <text x="21" y="92.0" font-size="6.6" fill="#1F2937">polygonal fractures J</text>
       <rect x="129" y="62.5" width="108" height="34" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
       <circle cx="138" cy="71.3" r="2.6" fill="#1B8A8A" stroke="#126363" stroke-width="0.5"/>
       <text x="144" y="73.5" font-size="7.1" font-weight="bold" fill="#111827">Normalization Policy</text>
@@ -25,7 +25,7 @@
     <polygon points="122.70,102.80 129.30,102.80 129.30,107.80 133.00,107.80 126.00,113.20 119.00,107.80 122.70,107.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
     <g id="stage2_dual">
       <rect x="10" y="114" width="232" height="124" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
-      <text x="126" y="124.2" text-anchor="middle" font-size="7.7" font-weight="bold" fill="#111827">2. Dual Independent Reconstruction</text>
+      <text x="126" y="124.2" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#111827">2. Reconstruction (M2 Primary; M1 Optional Oracle)</text>
       <rect x="15" y="129.5" width="105" height="102.5" rx="4" fill="#F3F8FE" stroke="#3D70B2" stroke-width="0.9"/>
       <rect x="15" y="129.5" width="105" height="23.5" rx="4" fill="#DCE9FA" stroke="#3D70B2" stroke-width="0.9"/>
       <rect x="15" y="148" width="105" height="5" fill="#DCE9FA"/>
@@ -39,12 +39,12 @@
       <text x="25.0" y="204.2" font-size="6.55" fill="#1F2937">dead-end edge masking</text>
       <rect x="19.5" y="213.5" width="96" height="14" rx="2.5" fill="#E5EFFC" stroke="#8DB3E2" stroke-width="0.65"/>
       <text x="67.5" y="222.8" text-anchor="middle" font-size="6.15" font-weight="bold" fill="#1E4E8C">Risk: open shell / trace loss</text>
-      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="#F0FAFA" stroke="#1B8A8A" stroke-width="0.9"/>
-      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="#1B8A8A" stroke-width="0.9"/>
+      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="#F0FAFA" stroke="#1B8A8A" stroke-width="0.9" stroke-dasharray="3.5,2"/>
+      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="#1B8A8A" stroke-width="0.9" stroke-dasharray="3.5,2"/>
       <rect x="132" y="148" width="105" height="5" fill="#D5EFEF"/>
-      <line x1="132" y1="153" x2="237" y2="153" stroke="#1B8A8A" stroke-width="0.7"/>
-      <text x="184.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#126363">Method 1 (Oracle)</text>
-      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.4" font-style="italic" fill="#1B8A8A">Top-Down BSP + Merge</text>
+      <line x1="132" y1="153" x2="237" y2="153" stroke="#1B8A8A" stroke-width="0.7" stroke-dasharray="3,2"/>
+      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="#126363">Method 1 (Optional Oracle)</text>
+      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="#1B8A8A">Audit / Benchmark BSP+Merge</text>
       <text x="137.5" y="165.0" font-size="6.55" fill="#1F2937">• Supporting-plane BSP</text>
       <text x="137.5" y="174.8" font-size="6.55" fill="#1F2937">• Exact convex cell split</text>
       <text x="137.5" y="184.6" font-size="6.55" fill="#1F2937">• Coplanar finite-extent</text>
@@ -57,11 +57,11 @@
     </g>
     <polygon points="122.70,238.80 129.30,238.80 129.30,243.80 133.00,243.80 126.00,249.20 119.00,243.80 122.70,243.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
     <g id="stage3_crosscheck">
-      <rect x="10" y="250" width="232" height="60" rx="4" fill="#F8FAFC" stroke="#334E68" stroke-width="0.85"/>
-      <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="#334E68" stroke-width="0.75"/>
+      <rect x="10" y="250" width="232" height="60" rx="4" fill="#F8FAFC" stroke="#334E68" stroke-width="0.85" stroke-dasharray="3.5,2"/>
+      <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="#334E68" stroke-width="0.75" stroke-dasharray="3.5,2"/>
       <rect x="10" y="260.5" width="232" height="4" fill="#E6EEF8"/>
-      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="#334E68" stroke-width="0.6"/>
-      <text x="126" y="260.0" text-anchor="middle" font-size="7.25" font-weight="bold" fill="#1E4E8C">3. Dual-Method Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan><tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4"> Equivalence)</tspan></text>
+      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="#334E68" stroke-width="0.6" stroke-dasharray="3,2"/>
+      <text x="126" y="260.0" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#1E4E8C">3. Optional Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan><tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>
       <text x="17" y="276.2" font-size="6.65" fill="#1F2937">• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.8">1</tspan><tspan dy="-1.3">| = |P</tspan><tspan dy="1.3" font-size="4.8">2</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>
       <text x="17" y="287.2" font-size="6.65" fill="#1F2937">• Boundary-role area parity (exterior / joint / free face)</text>
       <text x="17" y="298.2" font-size="6.65" fill="#1F2937">• Orthogonal modes catch trace &amp; merge defects (e.g., k = 23)</text>
@@ -124,7 +124,7 @@
     <g id="panel_b_summary">
       <rect x="268" y="285" width="188" height="25" rx="4" fill="#F8FAFC" stroke="#334E68" stroke-width="0.8"/>
       <text x="362" y="295.2" text-anchor="middle" font-size="6.45" fill="#111827"><tspan font-weight="bold">Guarantee:</tspan> Watertight, non-overlapping, domain-</text>
-      <text x="362" y="304.4" text-anchor="middle" font-size="6.45" fill="#1F2937">complete blocks ready for DEM / DDA contact solvers.</text>
+      <text x="362" y="304.4" text-anchor="middle" font-size="6.45" fill="#1F2937">complete blocks ready for discontinuum solvers.</text>
     </g>
   </g>
 </svg>

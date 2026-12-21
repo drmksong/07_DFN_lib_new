@@ -136,8 +136,8 @@ def build_svg() -> str:
     add(f'      <rect x="15" y="62.5" width="108" height="34" rx="4" fill="{SUB_FILL}" stroke="{SUB_STROKE}" stroke-width="0.7"/>')
     add(f'      <circle cx="24" cy="71.3" r="2.6" fill="{ARROW_BLUE_FILL}" stroke="{ARROW_BLUE_STROKE}" stroke-width="0.5"/>')
     add(f'      <text x="30" y="73.5" font-size="7.1" font-weight="bold" fill="{NAVY}">Geometry Input</text>')
-    add(f'      <text x="21" y="83.6" font-size="6.6" fill="{BODY}">Domain Ω &amp; planar finite</text>')
-    add(f'      <text x="21" y="92.0" font-size="6.6" fill="{BODY}">fractures J (incl. UEDs)</text>')
+    add(f'      <text x="21" y="83.6" font-size="6.6" fill="{BODY}">Domain Ω &amp; finite planar</text>')
+    add(f'      <text x="21" y="92.0" font-size="6.6" fill="{BODY}">polygonal fractures J</text>')
 
     # Right sub-box: Normalization Policy
     add(f'      <rect x="129" y="62.5" width="108" height="34" rx="4" fill="{SUB_FILL}" stroke="{SUB_STROKE}" stroke-width="0.7"/>')
@@ -153,7 +153,7 @@ def build_svg() -> str:
     # Box 2: Dual Independent Reconstruction
     add('    <g id="stage2_dual">')
     add(f'      <rect x="10" y="114" width="232" height="124" rx="5" fill="{STAGE_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.9"/>')
-    add(f'      <text x="126" y="124.2" text-anchor="middle" font-size="7.7" font-weight="bold" fill="{NAVY}">2. Dual Independent Reconstruction</text>')
+    add(f'      <text x="126" y="124.2" text-anchor="middle" font-size="7.3" font-weight="bold" fill="{NAVY}">2. Reconstruction (M2 Primary; M1 Optional Oracle)</text>')
 
     # Left sub-card: Method 2 (Primary)
     add(f'      <rect x="15" y="129.5" width="105" height="102.5" rx="4" fill="{M2_FILL}" stroke="{M2_STROKE}" stroke-width="0.9"/>')
@@ -178,13 +178,13 @@ def build_svg() -> str:
     add(f'      <rect x="19.5" y="213.5" width="96" height="14" rx="2.5" fill="{M2_TAG_FILL}" stroke="{M2_TAG_STROKE}" stroke-width="0.65"/>')
     add(f'      <text x="67.5" y="222.8" text-anchor="middle" font-size="6.15" font-weight="bold" fill="{M2_DARK}">Risk: open shell / trace loss</text>')
 
-    # Right sub-card: Method 1 (Oracle)
-    add(f'      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="{M1_FILL}" stroke="{M1_STROKE}" stroke-width="0.9"/>')
-    add(f'      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="{M1_STROKE}" stroke-width="0.9"/>')
+    # Right sub-card: Method 1 (Optional Oracle)
+    add(f'      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="{M1_FILL}" stroke="{M1_STROKE}" stroke-width="0.9" stroke-dasharray="3.5,2"/>')
+    add(f'      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="{M1_STROKE}" stroke-width="0.9" stroke-dasharray="3.5,2"/>')
     add(f'      <rect x="132" y="148" width="105" height="5" fill="#D5EFEF"/>')
-    add(f'      <line x1="132" y1="153" x2="237" y2="153" stroke="{M1_STROKE}" stroke-width="0.7"/>')
-    add(f'      <text x="184.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="{M1_DARK}">Method 1 (Oracle)</text>')
-    add(f'      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.4" font-style="italic" fill="{M1_STROKE}">Top-Down BSP + Merge</text>')
+    add(f'      <line x1="132" y1="153" x2="237" y2="153" stroke="{M1_STROKE}" stroke-width="0.7" stroke-dasharray="3,2"/>')
+    add(f'      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="{M1_DARK}">Method 1 (Optional Oracle)</text>')
+    add(f'      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="{M1_STROKE}">Audit / Benchmark BSP+Merge</text>')
 
     m1_bullets = [
         ("• Supporting-plane BSP", 137.5),
@@ -209,16 +209,16 @@ def build_svg() -> str:
     # Arrow 2 -> 3
     add('    ' + down_arrow(126.0, 238.8, 249.2))
 
-    # Box 3: Dual-Method Cross-Check (Fig. 3 style bottom summary box)
+    # Box 3: Optional Cross-Check (Fig. 3 style bottom summary box)
     add('    <g id="stage3_crosscheck">')
-    add(f'      <rect x="10" y="250" width="232" height="60" rx="4" fill="{FOOTER_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.85"/>')
-    add(f'      <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="{STAGE_STROKE}" stroke-width="0.75"/>')
+    add(f'      <rect x="10" y="250" width="232" height="60" rx="4" fill="{FOOTER_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.85" stroke-dasharray="3.5,2"/>')
+    add(f'      <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="{STAGE_STROKE}" stroke-width="0.75" stroke-dasharray="3.5,2"/>')
     add(f'      <rect x="10" y="260.5" width="232" height="4" fill="#E6EEF8"/>')
-    add(f'      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="{STAGE_STROKE}" stroke-width="0.6"/>')
+    add(f'      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="{STAGE_STROKE}" stroke-width="0.6" stroke-dasharray="3,2"/>')
     add(
-        f'      <text x="126" y="260.0" text-anchor="middle" font-size="7.25" font-weight="bold" fill="{M2_DARK}">'
-        f'3. Dual-Method Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan>'
-        f'<tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4"> Equivalence)</tspan></text>'
+        f'      <text x="126" y="260.0" text-anchor="middle" font-size="7.2" font-weight="bold" fill="{M2_DARK}">'
+        f'3. Optional Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan>'
+        f'<tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>'
     )
     add(
         f'      <text x="17" y="276.2" font-size="6.65" fill="{BODY}">'
@@ -302,7 +302,7 @@ def build_svg() -> str:
     add('    <g id="panel_b_summary">')
     add(f'      <rect x="268" y="285" width="188" height="25" rx="4" fill="{FOOTER_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.8"/>')
     add(f'      <text x="362" y="295.2" text-anchor="middle" font-size="6.45" fill="{NAVY}"><tspan font-weight="bold">Guarantee:</tspan> Watertight, non-overlapping, domain-</text>')
-    add(f'      <text x="362" y="304.4" text-anchor="middle" font-size="6.45" fill="{BODY}">complete blocks ready for DEM / DDA contact solvers.</text>')
+    add(f'      <text x="362" y="304.4" text-anchor="middle" font-size="6.45" fill="{BODY}">complete blocks ready for discontinuum solvers.</text>')
     add('    </g>')
     add('  </g>')
 

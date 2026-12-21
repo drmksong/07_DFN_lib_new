@@ -62,7 +62,7 @@
 
 
 #figure(
-  image("images/fig1_system_architecture_en_2.png", width: 100%),
+  image("images/fig1_system_architecture_v2.svg", width: 100%),
   caption: [Description of figure 1],
 ) <fig:1>
 
@@ -93,7 +93,7 @@
 
 
 #figure(
-  image("images/fig2_topological_failure_modes.png", width: 70%),
+  image("images/fig2_topological_failure_modes_v2.svg", width: 100%),
   caption: [Description of figure 2],
 ) <fig:2>
 
@@ -140,34 +140,55 @@
     - _Excavation and solver-readiness tests:_ Concave tunnel subtractions verifying valid higher-genus block preservation, free-face tagging, and parent–child block lineage.
 - Explicit Open Decisions: Bound the study scope upfront by specifying open choices on exact overlap-checking algorithms, baseline comparison methods, tolerance thresholds, benchmark scale limits, and the feasible scope of formal mathematical proof.
 
+3.7. Dual-Method Equivalence and End-to-End Engineering Integrity
+
+- Target Partition Definition (Plain Engineering Basis): Given a bounded rock domain $Omega subset RR^3$ and a finite fracture set $cal(J) = {F_1, dots, F_m}$ with union $cal(F) = union.big_(j=1)^m F_j$, define the ground-truth block partition from the connected components ${C_1, dots, C_K}$ of $Omega backslash cal(F)$ as
+  $ cal(P)^*(Omega, cal(J)) = { B_i^* = overline("int"(C_i)) mid(|) i = 1, dots, K }. $
+  Taking the closure of each interior retains genuine 3D rock volumes while preserving non-separating internal fractures (rock bridges) without generating zero-thickness phantom faces.
+- Bottom-Up B-Rep Convergence (Method 2, `M2`): Construct vertex $->$ edge $->$ face ($theta_"min"$) $->$ shell ($phi_"min"$) boundaries directly from finite fractures and enforce one-to-one opposite half-edge cancellation across every shared edge:
+  $ sum_(f in S) partial f = 0 quad (e_(i j) + e_(j i) = 0). $
+  Combined with the 4-pillar checks (positive signed volume $V_i > 0$, non-intersecting closed shells, disjoint interiors $"int"(B_i) inter "int"(B_k) = diameter$, and full-domain balance $sum V_i = V_Omega$), the resulting partition satisfies $cal(P)^("M2") = cal(P)^*$.
+- Top-Down INF-Merge Convergence (Method 1, `M1`): Subdivide $Omega$ by the supporting infinite planes $cal(H) = {H_1, dots, H_m}$ ($F_j subset.eq H_j$) into convex elementary cells $cal(C) = {c_1, dots, c_M}$, forming a strict refinement $cal(C) prec.eq cal(P)^*$ with no fracture crossing any cell interior. Define adjacency merging strictly across virtual (non-fracture) shared faces $f_(a b) = c_a inter c_b$:
+  $ c_a ~ c_b <==> "area"(f_(a b) inter cal(F)) = 0. $
+  Merging equivalence classes under the transitive closure $~^*$ eliminates all virtual cuts while retaining only real finite-fracture and exterior boundaries, yielding $cal(P)^("M1") = { union.big_(c in [c]) c mid(|) [c] in cal(C) \/ (~^*) } = cal(P)^*$.
+- Dual-Method Equivalence (Orthogonal Cross-Verification): Under exact geometry, both opposite algorithmic paths converge to the same invariant target:
+  $ cal(P)^("M2") = cal(P)^* = cal(P)^("M1") ==> cal(P)^("M2") = cal(P)^("M1"). $
+  Because their failure modes are orthogonal (`M2`: missing traces, open or duplicate shells; `M1`: unmerged virtual faces or erroneous merges across real fractures), achieving a 1:1 bijection (block count, volume, centroid, AABB, and boundary-role areas) provides strong evidence against accidental agreement on an invalid partition.
+- Four Practical Integrity Pillars (From Theory to Usable Software): Link the theoretical equivalence directly to four operational guarantees demonstrating that the framework can be trusted in engineering workflows:
+  - _Fail-safe abstention against silent errors:_ Near `float64` precision limits (ultra-thin slabs, acute wedges, extreme coordinate offsets), halt safely with `UNCERTAIN` or `UNSUPPORTED` rather than passing corrupted blocks to DEM/DDA solvers.
+  - _Order and coordinate invariance (reproducibility):_ Produce identical block partitions under fracture input permutations, normal reversals, rigid rotations/translations, and work-origin centering.
+  - _Self-diagnostic fault detection:_ Verify via adversarial fault injection (dropped blocks, overlapping cells, unclosed shells, and $Delta V = 0$ compensating swap faults) that the verification gate actively catches defects.
+  - _Transparent auditing of shared components:_ Explicitly note that shared utilities (input parsing, volume calculation, and the verification engine) lie outside dual-method independence and are therefore independently anchored against analytical benchmarks (`T00`–`T06` and exact four-plane concurrence).
+- Core Manuscript Claim: Integrating this dual-method equivalence proof with the four practical integrity pillars establishes end-to-end integrity across both theory and implementation, enabling reliable, solver-ready finite-joint rock block identification.
+
 
 #figure(
-  image("images/fig3_brep_topological_hierarchy.png", width: 70%),
+  image("images/fig3_brep_topological_hierarchy_v2.svg", width: 100%),
   caption: [Description of figure 3],
 ) <fig:3>
 
 
 #figure(
-  image("images/fig4_deterministic_tracing_edge_cancellation.png", width: 70%),
+  image("images/fig4_deterministic_tracing_edge_cancellation_v2.svg", width: 100%),
   caption: [Description of figure 4],
 ) <fig:4>
 
 
 #figure(
-  image("images/fig5_self_healing_engine_workflow_2.png", width: 70%),
+  image("images/fig5_self_healing_engine_workflow_v2.svg", width: 100%),
   caption: [Description of figure 5],
 ) <fig:5>
 
 
 
 #figure(
-  image("images/fig6_4pillar_verification_protocol.png", width: 70%),
+  image("images/fig6_4pillar_verification_protocol_v2.svg", width: 100%),
   caption: [Four-pillar verification protocol separating candidate block generation, independent watertightness/coverage/non-overlap gates, fault injection, and approval control.],
 ) <fig:6>
 
 
 #figure(
-  image("images/fig7_solver_serialization_contact_search.png", width: 70%),
+  image("images/fig7_solver_serialization_contact_search_v2.svg", width: 100%),
   caption: [Solver-neutral adjacency serialization workflow connecting verified polyhedral block partitions to downstream DEM/DDA contact initialization.],
 ) <fig:7>
 
