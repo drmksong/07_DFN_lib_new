@@ -475,26 +475,26 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     # ------------------------------------------------------------------
     ax_b = fig.add_subplot(gs[0, 1])
     _clean_axes(ax_b)
-    ax_b.set_title("(b) 557-block volume parity (M1 vs. M2)", loc="left", fontsize=8.5, fontweight="bold", pad=6)
+    ax_b.set_title("(b) 557-block volume parity", loc="left", fontsize=8.5, fontweight="bold", pad=6)
     v1 = np.asarray(data["volumes_m1_m3"], dtype=float)
     v2 = np.asarray(data["volumes_m2_m3"], dtype=float)
     ax_b.set_xscale("log")
     ax_b.set_yscale("log")
-    ax_b.plot([1e-8, 1e3], [1e-8, 1e3], color=CRIMSON, lw=1.0, ls="--", zorder=2, label=r"$V_{M2} = V_{M1}$ (1:1)")
+    ax_b.plot([1e-8, 1e3], [1e-8, 1e3], color=CRIMSON, lw=1.0, ls="--", zorder=2, label=r"$V_{\mathrm{BRep}} = V_{\mathrm{BSP}}$ (1:1)")
     ax_b.scatter(v1, v2, s=8, color=NAVY, alpha=0.68, edgecolors="none", zorder=4, label=f"All blocks (n = {len(v1)})")
     ax_b.set_xlim(1e-8, 1e3)
     ax_b.set_ylim(1e-8, 1e3)
     ax_b.set_xticks([1e-8, 1e-5, 1e-2, 1e1, 1e3])
     ax_b.set_yticks([1e-8, 1e-5, 1e-2, 1e1, 1e3])
-    ax_b.set_xlabel(r"Method 1 volume, $V_{M1}$ (m³)")
-    ax_b.set_ylabel(r"Method 2 volume, $V_{M2}$ (m³)")
+    ax_b.set_xlabel(r"BSP&Merge volume, $V_{\mathrm{BSP}}$ (m³)")
+    ax_b.set_ylabel(r"BRep volume, $V_{\mathrm{BRep}}$ (m³)")
     ax_b.legend(loc="upper left", fontsize=5.5, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # Clean quantitative relative-difference summary (NO distracting inset histogram)
     ax_b.text(
         0.96, 0.08,
         f"n = {len(v1)} blocks (10 decades)\n"
-        "Rel. diff. |M1 − M2| / M1:\n"
+        r"Rel. diff. $|V_{\mathrm{BSP}} - V_{\mathrm{BRep}}| / V_{\mathrm{BSP}}$:" + "\n"
         + r"  median: $4.1 \times 10^{-15}$" + "\n"
         + r"  95th pct: $6.4 \times 10^{-14}$" + "\n"
         + r"  max: $1.5 \times 10^{-12}$",
@@ -519,8 +519,8 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     a1 = [r[1] for r in roles]
     a2 = [r[2] for r in roles]
     w = 0.34
-    ax_c.bar(x_r - w / 2, a1, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="Method 1 (inf.-merge)", zorder=3)
-    ax_c.bar(x_r + w / 2, a2, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="Method 2 (B-Rep)", zorder=3)
+    ax_c.bar(x_r - w / 2, a1, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="BSP&Merge (oracle)", zorder=3)
+    ax_c.bar(x_r + w / 2, a2, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="BRep (primary)", zorder=3)
     for xi, v in zip(x_r, a2):
         lbl = f"{v:,.1f}\nm²"
         if xi == 2:
@@ -548,11 +548,11 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     k2 = np.array([r["k"] for r in data["k_sweep_m2_verified"]], dtype=float)
     b2 = np.array([r["blocks_m2"] for r in data["k_sweep_m2_verified"]], dtype=float)
 
-    ax_d.plot(k1, b1, color=NAVY, lw=1.25, zorder=3, label="Method 1 (oracle)")
-    ax_d.scatter(k2, b2, s=22, color=TEAL, edgecolor="#0F172A", lw=0.45, zorder=5, label="Method 2 (verified)")
+    ax_d.plot(k1, b1, color=NAVY, lw=1.25, zorder=3, label="BSP&Merge (oracle)")
+    ax_d.scatter(k2, b2, s=22, color=TEAL, edgecolor="#0F172A", lw=0.45, zorder=5, label="BRep (verified)")
     # Highlight pre-fix k=23 mismatch caught by cross-verification
     kf = data["k23_prefix_failure"]
-    ax_d.scatter([kf["k"]], [kf["m2_prefix_blocks"]], s=48, facecolors="none", edgecolors=CRIMSON, lw=1.35, zorder=6, label="Pre-fix M2 (351 vs. 352)")
+    ax_d.scatter([kf["k"]], [kf["m2_prefix_blocks"]], s=48, facecolors="none", edgecolors=CRIMSON, lw=1.35, zorder=6, label="Pre-fix BRep (351 vs. 352)")
     ax_d.annotate(
         r"Pre-fix k = 23 catch" + "\n" + r"(351 vs. 352, $+10^{-16}$ noise)",
         xy=(kf["k"], kf["m2_prefix_blocks"]),

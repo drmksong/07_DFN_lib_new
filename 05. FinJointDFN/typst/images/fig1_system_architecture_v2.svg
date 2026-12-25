@@ -25,12 +25,12 @@
     <polygon points="122.70,102.80 129.30,102.80 129.30,107.80 133.00,107.80 126.00,113.20 119.00,107.80 122.70,107.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
     <g id="stage2_dual">
       <rect x="10" y="114" width="232" height="124" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
-      <text x="126" y="124.2" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#111827">2. Reconstruction (M2 Primary; M1 Optional Oracle)</text>
+      <text x="126" y="124.2" text-anchor="middle" font-size="7.1" font-weight="bold" fill="#111827">2. Reconstruction (BRep Primary; BSP&amp;Merge Oracle)</text>
       <rect x="15" y="129.5" width="105" height="102.5" rx="4" fill="#F3F8FE" stroke="#3D70B2" stroke-width="0.9"/>
       <rect x="15" y="129.5" width="105" height="23.5" rx="4" fill="#DCE9FA" stroke="#3D70B2" stroke-width="0.9"/>
       <rect x="15" y="148" width="105" height="5" fill="#DCE9FA"/>
       <line x1="15" y1="153" x2="120" y2="153" stroke="#3D70B2" stroke-width="0.7"/>
-      <text x="67.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#1E4E8C">Method 2 (Primary)</text>
+      <text x="67.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#1E4E8C">BRep (Primary)</text>
       <text x="67.5" y="149.2" text-anchor="middle" font-size="6.4" font-style="italic" fill="#3D70B2">Bottom-Up B-Rep Tracing</text>
       <text x="20.5" y="165.0" font-size="6.55" fill="#1F2937">• 2D projection &amp; CCW faces</text>
       <text x="20.5" y="174.8" font-size="6.55" fill="#1F2937">• 3D right-turn stitching</text>
@@ -43,8 +43,8 @@
       <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="#1B8A8A" stroke-width="0.9" stroke-dasharray="3.5,2"/>
       <rect x="132" y="148" width="105" height="5" fill="#D5EFEF"/>
       <line x1="132" y1="153" x2="237" y2="153" stroke="#1B8A8A" stroke-width="0.7" stroke-dasharray="3,2"/>
-      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="#126363">Method 1 (Optional Oracle)</text>
-      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="#1B8A8A">Audit / Benchmark BSP+Merge</text>
+      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.85" font-weight="bold" fill="#126363">BSP&amp;Merge (Oracle)</text>
+      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="#1B8A8A">Top-Down BSP + Cell Merge</text>
       <text x="137.5" y="165.0" font-size="6.55" fill="#1F2937">• Supporting-plane BSP</text>
       <text x="137.5" y="174.8" font-size="6.55" fill="#1F2937">• Exact convex cell split</text>
       <text x="137.5" y="184.6" font-size="6.55" fill="#1F2937">• Coplanar finite-extent</text>
@@ -61,8 +61,8 @@
       <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="#334E68" stroke-width="0.75" stroke-dasharray="3.5,2"/>
       <rect x="10" y="260.5" width="232" height="4" fill="#E6EEF8"/>
       <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="#334E68" stroke-width="0.6" stroke-dasharray="3,2"/>
-      <text x="126" y="260.0" text-anchor="middle" font-size="7.2" font-weight="bold" fill="#1E4E8C">3. Optional Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan><tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>
-      <text x="17" y="276.2" font-size="6.65" fill="#1F2937">• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.8">1</tspan><tspan dy="-1.3">| = |P</tspan><tspan dy="1.3" font-size="4.8">2</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>
+      <text x="126" y="260.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="#1E4E8C">3. Optional Cross-Check (P<tspan dy="1.4" font-size="4.8">BRep</tspan><tspan dy="-1.4"> ↔ P</tspan><tspan dy="1.4" font-size="4.8">BSP</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>
+      <text x="17" y="276.2" font-size="6.5" fill="#1F2937">• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.6">BRep</tspan><tspan dy="-1.3">| = |P</tspan><tspan dy="1.3" font-size="4.6">BSP</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>
       <text x="17" y="287.2" font-size="6.65" fill="#1F2937">• Boundary-role area parity (exterior / joint / free face)</text>
       <text x="17" y="298.2" font-size="6.65" fill="#1F2937">• Orthogonal modes catch trace &amp; merge defects (e.g., k = 23)</text>
     </g>

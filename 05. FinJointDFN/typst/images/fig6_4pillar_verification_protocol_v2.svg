@@ -10,7 +10,7 @@
 <rect x="4" y="4" width="457.84" height="35" rx="4" fill="#F7F9FC" stroke="#2B3E50" stroke-width="1.0"/>
 <rect x="12" y="9.5" width="188" height="24" rx="3" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="0.9"/>
 <text x="106" y="19.8" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#1E4E8C" text-anchor="middle">Unapproved CandidateBlockSystem</text>
-<text x="106" y="28.8" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="600" fill="#4B5563" text-anchor="middle">Method 2 (B-Rep) or Method 1 (Oracle, BSP+Merge)</text>
+<text x="106" y="28.8" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="600" fill="#4B5563" text-anchor="middle">BRep (Primary) or BSP&amp;Merge (Optional Oracle)</text>
 <line x1="204" y1="21.5" x2="224" y2="21.5" stroke="#111827" stroke-width="1.3" marker-end="url(#arr-navy)"/>
 <rect x="228" y="9.5" width="226" height="24" rx="3" fill="#E4EDF7" stroke="#2B3E50" stroke-width="0.9"/>
 <text x="341" y="19.8" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#111827" text-anchor="middle">VerificationService — Profile Selection</text>

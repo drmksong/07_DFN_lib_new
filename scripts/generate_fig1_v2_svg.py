@@ -153,14 +153,14 @@ def build_svg() -> str:
     # Box 2: Dual Independent Reconstruction
     add('    <g id="stage2_dual">')
     add(f'      <rect x="10" y="114" width="232" height="124" rx="5" fill="{STAGE_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.9"/>')
-    add(f'      <text x="126" y="124.2" text-anchor="middle" font-size="7.3" font-weight="bold" fill="{NAVY}">2. Reconstruction (M2 Primary; M1 Optional Oracle)</text>')
+    add(f'      <text x="126" y="124.2" text-anchor="middle" font-size="7.1" font-weight="bold" fill="{NAVY}">2. Reconstruction (BRep Primary; BSP&amp;Merge Oracle)</text>')
 
-    # Left sub-card: Method 2 (Primary)
+    # Left sub-card: BRep (Primary)
     add(f'      <rect x="15" y="129.5" width="105" height="102.5" rx="4" fill="{M2_FILL}" stroke="{M2_STROKE}" stroke-width="0.9"/>')
     add(f'      <rect x="15" y="129.5" width="105" height="23.5" rx="4" fill="#DCE9FA" stroke="{M2_STROKE}" stroke-width="0.9"/>')
     add(f'      <rect x="15" y="148" width="105" height="5" fill="#DCE9FA"/>')
     add(f'      <line x1="15" y1="153" x2="120" y2="153" stroke="{M2_STROKE}" stroke-width="0.7"/>')
-    add(f'      <text x="67.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="{M2_DARK}">Method 2 (Primary)</text>')
+    add(f'      <text x="67.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="{M2_DARK}">BRep (Primary)</text>')
     add(f'      <text x="67.5" y="149.2" text-anchor="middle" font-size="6.4" font-style="italic" fill="{M2_STROKE}">Bottom-Up B-Rep Tracing</text>')
 
     m2_bullets = [
@@ -178,13 +178,13 @@ def build_svg() -> str:
     add(f'      <rect x="19.5" y="213.5" width="96" height="14" rx="2.5" fill="{M2_TAG_FILL}" stroke="{M2_TAG_STROKE}" stroke-width="0.65"/>')
     add(f'      <text x="67.5" y="222.8" text-anchor="middle" font-size="6.15" font-weight="bold" fill="{M2_DARK}">Risk: open shell / trace loss</text>')
 
-    # Right sub-card: Method 1 (Optional Oracle)
+    # Right sub-card: BSP&Merge (Optional Oracle)
     add(f'      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="{M1_FILL}" stroke="{M1_STROKE}" stroke-width="0.9" stroke-dasharray="3.5,2"/>')
     add(f'      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="{M1_STROKE}" stroke-width="0.9" stroke-dasharray="3.5,2"/>')
     add(f'      <rect x="132" y="148" width="105" height="5" fill="#D5EFEF"/>')
     add(f'      <line x1="132" y1="153" x2="237" y2="153" stroke="{M1_STROKE}" stroke-width="0.7" stroke-dasharray="3,2"/>')
-    add(f'      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="{M1_DARK}">Method 1 (Optional Oracle)</text>')
-    add(f'      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="{M1_STROKE}">Audit / Benchmark BSP+Merge</text>')
+    add(f'      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.85" font-weight="bold" fill="{M1_DARK}">BSP&amp;Merge (Oracle)</text>')
+    add(f'      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="{M1_STROKE}">Top-Down BSP + Cell Merge</text>')
 
     m1_bullets = [
         ("• Supporting-plane BSP", 137.5),
@@ -216,14 +216,14 @@ def build_svg() -> str:
     add(f'      <rect x="10" y="260.5" width="232" height="4" fill="#E6EEF8"/>')
     add(f'      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="{STAGE_STROKE}" stroke-width="0.6" stroke-dasharray="3,2"/>')
     add(
-        f'      <text x="126" y="260.0" text-anchor="middle" font-size="7.2" font-weight="bold" fill="{M2_DARK}">'
-        f'3. Optional Cross-Check (P<tspan dy="1.4" font-size="5.0">1</tspan><tspan dy="-1.4"> ↔ P</tspan>'
-        f'<tspan dy="1.4" font-size="5.0">2</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>'
+        f'      <text x="126" y="260.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="{M2_DARK}">'
+        f'3. Optional Cross-Check (P<tspan dy="1.4" font-size="4.8">BRep</tspan><tspan dy="-1.4"> ↔ P</tspan>'
+        f'<tspan dy="1.4" font-size="4.8">BSP</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>'
     )
     add(
-        f'      <text x="17" y="276.2" font-size="6.65" fill="{BODY}">'
-        f'• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.8">1</tspan><tspan dy="-1.3">| = |P</tspan>'
-        f'<tspan dy="1.3" font-size="4.8">2</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>'
+        f'      <text x="17" y="276.2" font-size="6.5" fill="{BODY}">'
+        f'• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.6">BRep</tspan><tspan dy="-1.3">| = |P</tspan>'
+        f'<tspan dy="1.3" font-size="4.6">BSP</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>'
     )
     add(f'      <text x="17" y="287.2" font-size="6.65" fill="{BODY}">• Boundary-role area parity (exterior / joint / free face)</text>')
     add(f'      <text x="17" y="298.2" font-size="6.65" fill="{BODY}">• Orthogonal modes catch trace &amp; merge defects (e.g., k = 23)</text>')

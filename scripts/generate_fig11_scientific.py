@@ -382,7 +382,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
 
     ax_d.set_xscale("log")
     ax_d.set_yscale("log")
-    ax_d.plot([2e-7, 2.5], [2e-7, 2.5], color=CRIMSON, lw=1.1, ls="--", zorder=2, label=r"$V_{M2} = V_{M1}$ (exact 1:1)")
+    ax_d.plot([2e-7, 2.5], [2e-7, 2.5], color=CRIMSON, lw=1.1, ls="--", zorder=2, label=r"$V_{\mathrm{BRep}} = V_{\mathrm{BSP}}$ (exact 1:1)")
     ax_d.scatter(v1_all, v2_all, s=26, color=TEAL, edgecolor="#0F172A", lw=0.45, alpha=0.92, zorder=5, label=f"All blocks (n = {len(v1_all)})")
 
     # Call out the 1 um thin slab block (T06: 10^-6 m^3)
@@ -411,8 +411,8 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_d.set_ylim(2e-7, 2.5)
     ax_d.set_xticks([1e-6, 1e-4, 1e-2, 1e0])
     ax_d.set_yticks([1e-6, 1e-4, 1e-2, 1e0])
-    ax_d.set_xlabel(r"Method 1 volume, $V_{M1}$ (m³)")
-    ax_d.set_ylabel(r"Method 2 volume, $V_{M2}$ (m³)")
+    ax_d.set_xlabel(r"BSP&Merge volume, $V_{\mathrm{BSP}}$ (m³)")
+    ax_d.set_ylabel(r"BRep volume, $V_{\mathrm{BRep}}$ (m³)")
     ax_d.legend(loc="upper left", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     svg_path = IMG_DIR / "fig11_invariance_and_dual_method.svg"

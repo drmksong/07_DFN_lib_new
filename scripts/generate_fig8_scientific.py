@@ -366,7 +366,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     # Build clean step segments spanning block groups 1–6, 7–12, 13–14
     x_step = [0.55, 6.5, 6.5, 12.5, 12.5, 14.45]
     y_step = [v_exact[0], v_exact[0], v_exact[6], v_exact[6], v_exact[12], v_exact[12]]
-    ax_b.plot(x_step, y_step, color=CRIMSON, lw=1.20, ls="--", zorder=3, label=r"Analytical exact, $V_i^*$")
+    ax_b.plot(x_step, y_step, color=CRIMSON, lw=1.30, ls="--", zorder=4, label=r"Analytical exact, $V_i^*$")
     ax_b.scatter(ranks, v_actual, s=24, color=NAVY, edgecolor="white", linewidth=0.4, zorder=5, label=r"Extracted, $V_i$ (14 blocks)")
 
     # Concise tier labels for the three analytical volume groups
@@ -395,13 +395,14 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ax_b.set_ylabel(r"Block volume, $V_i$ (m³)")
     ax_b.legend(loc="lower right", bbox_to_anchor=(0.99, 0.02), fontsize=5.7, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
 
-    # Compact pure-white 3D exploded 14-block inset (upper-left open zone above 1/48 tier)
+    # Larger transparent 3D exploded 14-block inset centered in upper-left open zone
     if blocks_3d is not None:
-        ins_b = ax_b.inset_axes([0.02, 0.34, 0.42, 0.62], projection="3d")
-        ins_b.set_facecolor("white")
-        ins_b.set_xlim(-0.26, 1.26)
-        ins_b.set_ylim(-0.26, 1.26)
-        ins_b.set_zlim(-0.26, 1.26)
+        ins_b = ax_b.inset_axes([0.015, 0.27, 0.41, 0.70], projection="3d")
+        ins_b.set_facecolor("none")
+        ins_b.patch.set_alpha(0.0)
+        ins_b.set_xlim(-0.21, 1.21)
+        ins_b.set_ylim(-0.21, 1.21)
+        ins_b.set_zlim(-0.21, 1.21)
         ins_b.set_box_aspect((1, 1, 1))
         ins_b.view_init(elev=23, azim=-48)
         ins_b.set_xticks([])

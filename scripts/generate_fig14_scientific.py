@@ -263,8 +263,8 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     t2 = np.array([r["m2_s"] for r in sc], dtype=float)
     blks = [r["blocks"] for r in sc]
     ax_a.set_yscale("log")
-    ax_a.plot(ks, t2, color=NAVY, lw=1.25, marker="o", ms=4.5, markeredgecolor="white", markeredgewidth=0.35, label="Method 2 (B-Rep)", zorder=4)
-    ax_a.plot(ks, t1, color=TEAL, lw=1.25, ls="--", marker="s", ms=4.2, markeredgecolor="white", markeredgewidth=0.35, label="Method 1 (inf.-merge)", zorder=4)
+    ax_a.plot(ks, t2, color=NAVY, lw=1.25, marker="o", ms=4.5, markeredgecolor="white", markeredgewidth=0.35, label="BRep (primary)", zorder=4)
+    ax_a.plot(ks, t1, color=TEAL, lw=1.25, ls="--", marker="s", ms=4.2, markeredgecolor="white", markeredgewidth=0.35, label="BSP&Merge (oracle)", zorder=4)
     # Annotate block counts cleanly for k=10, 14, 26
     for idx in (2, 3, 4):
         dy_factor = 1.65 if idx < 4 else 1.48
@@ -284,7 +284,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     # ------------------------------------------------------------------
     ax_b = fig.add_subplot(gs[0, 1])
     _clean_axes(ax_b)
-    ax_b.set_title("(b) M2 stage breakdown (k = 26, 364.3 s)", loc="left", fontsize=8.3, fontweight="bold", pad=6)
+    ax_b.set_title("(b) BRep stage breakdown (k = 26, 364.3 s)", loc="left", fontsize=8.1, fontweight="bold", pad=6)
     st = list(reversed(data["m2_stages_k26"]))
     tot_s = sum(r["time_s"] for r in st)
     y_s = np.arange(len(st))
@@ -313,8 +313,8 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     x_e = np.arange(len(cats))
     w = 0.35
     ax_c.set_yscale("log")
-    ax_c.bar(x_e - w / 2, t_m1, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="Method 1 (inf.-merge)", zorder=3)
-    ax_c.bar(x_e + w / 2, t_m2, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="Method 2 (B-Rep)", zorder=3)
+    ax_c.bar(x_e - w / 2, t_m1, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="BSP&Merge (oracle)", zorder=3)
+    ax_c.bar(x_e + w / 2, t_m2, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="BRep (primary)", zorder=3)
     for xi, v1, v2 in zip(x_e, t_m1, t_m2):
         ax_c.text(xi - w / 2, v1 * 1.18, f"{v1:.0f}s" if v1 >= 20 else f"{v1:.1f}s", ha="center", va="bottom", fontsize=5.1, fontweight="bold", color=TEAL)
         ax_c.text(xi + w / 2, v2 * 1.18, f"{v2:.0f}s" if v2 >= 20 else f"{v2:.1f}s", ha="center", va="bottom", fontsize=5.1, fontweight="bold", color=NAVY)
@@ -324,7 +324,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_c.set_yticks([1, 10, 100, 1000, 10000])
     ax_c.set_ylabel("Wall-clock time (s)")
     ax_c.legend(loc="upper right", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
-    ax_c.text(0.03, 0.94, "At k = 26 (567 blks):\nM1 4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
+    ax_c.text(0.03, 0.94, "At k = 26 (567 blks):\nBSP&Merge 4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
               ha="left", va="top", fontsize=5.1, fontweight="bold", color=TEAL,
               bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.08))
 

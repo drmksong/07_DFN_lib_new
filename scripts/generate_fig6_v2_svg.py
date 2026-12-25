@@ -150,7 +150,7 @@ def build_svg() -> str:
     )
     p.append(
         f'<text x="106" y="28.8" font-family="{FONT}" font-size="5.9" font-weight="600" '
-        f'fill="{MUTED}" text-anchor="middle">Method 2 (B-Rep) or Method 1 (Oracle, BSP+Merge)</text>'
+        f'fill="{MUTED}" text-anchor="middle">BRep (Primary) or BSP&amp;Merge (Optional Oracle)</text>'
     )
     p.append(
         f'<line x1="204" y1="21.5" x2="224" y2="21.5" stroke="{NAVY}" stroke-width="1.3" marker-end="url(#arr-navy)"/>'
