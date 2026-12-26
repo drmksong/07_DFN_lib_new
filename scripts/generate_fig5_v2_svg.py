@@ -60,13 +60,13 @@ def tspan_sub(base: str, sub: str, tail: str = "", sub_size: float = 5.0) -> str
 
 
 def draw_panel_shell(p: list[str], x: float, y: float, w: float, h: float, title: str, subtitle: str) -> None:
+    # Sharp/square corners for outer boxes (consistent with Fig. 3 & Fig. 4)
     p.append(
-        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="4" '
+        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" '
         f'fill="#FFFFFF" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {x+4:.2f} {y:.2f} H {x+w-4:.2f} Q {x+w:.2f} {y:.2f} {x+w:.2f} {y+4:.2f} '
-        f'V {y+25:.2f} H {x:.2f} V {y+4:.2f} Q {x:.2f} {y:.2f} {x+4:.2f} {y:.2f} Z" '
+        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="25.00" '
         f'fill="{PANEL_HDR_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     cx = x + w / 2.0
@@ -138,8 +138,8 @@ def build_svg() -> str:
     p.append(f'<polygon points="{bx+70},{by+26} {bx+112},{by+52} {bx+70},{by+52}" fill="{TEAL_TINT}" stroke="{TEAL_STROKE}" stroke-width="1.0"/>')
     # Red dashed gap circle
     p.append(f'<circle cx="{bx+66}" cy="{by+24}" r="10.5" fill="none" stroke="{RED_STROKE}" stroke-width="1.1" stroke-dasharray="2.5,1.8"/>')
-    p.append(f'<text x="{bx+95}" y="{by+17}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{RED_DARK}" text-anchor="middle">{tspan_sub("Gap Δx ≤ ε", "snap")}</text>')
-    p.append(f'<text x="{acx:.2f}" y="{by+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{RED_DARK}" text-anchor="middle">V - E + F ≠ 2 (open)</text>')
+    p.append(f'<text x="{bx+101}" y="{by+15}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{RED_DARK}" text-anchor="middle">{tspan_sub("Gap Δx ≤ ε", "snap")}</text>')
+    p.append(f'<text x="{acx:.2f}" y="{by+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{RED_DARK}" text-anchor="middle">Open boundary (unpaired edge)</text>')
 
     draw_transition_pill(p, acx, by + bh + 4.5, "ε-Snap", BLUE_STROKE, BLUE_STROKE)
 
@@ -151,7 +151,7 @@ def build_svg() -> str:
     p.append(f'<polygon points="{bx+20},{ay2+50} {bx+66},{ay2+21} {bx+66},{ay2+50}" fill="{BLUE_TINT}" stroke="{GREEN_STROKE}" stroke-width="1.1"/>')
     p.append(f'<polygon points="{bx+66},{ay2+21} {bx+112},{ay2+50} {bx+66},{ay2+50}" fill="{TEAL_TINT}" stroke="{GREEN_STROKE}" stroke-width="1.1"/>')
     p.append(f'<circle cx="{bx+66}" cy="{ay2+21}" r="2.7" fill="{GREEN_STROKE}"/>')
-    p.append(f'<text x="{acx:.2f}" y="{ay2+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">V - E + F = 2 (closed shell)</text>')
+    p.append(f'<text x="{acx:.2f}" y="{ay2+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">Closed shell (balanced edges)</text>')
 
     # Footer caption inside panel
     p.append(f'<text x="{acx:.2f}" y="{py+ph-8.5}" font-family="{FONT}" font-size="6.3" font-weight="600" fill="{MUTED}" text-anchor="middle">Recomputes shared vertex within tolerance</text>')
@@ -170,7 +170,7 @@ def build_svg() -> str:
     p.append(f'<rect x="{bx2+24}" y="{by+16}" width="84" height="36" rx="1.5" fill="{BLUE_TINT}" stroke="{BLUE_STROKE}" stroke-width="1.1"/>')
     p.append(f'<line x1="{bx2+24}" y1="{by+34}" x2="{bx2+74}" y2="{by+34}" stroke="{RED_STROKE}" stroke-width="1.7"/>')
     p.append(f'<circle cx="{bx2+74}" cy="{by+34}" r="2.5" fill="{RED_STROKE}"/>')
-    p.append(f'<text x="{bcx:.2f}" y="{by+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{RED_DARK}" text-anchor="middle">Dangling edge (t = 0 phantom cut)</text>')
+    p.append(f'<text x="{bcx:.2f}" y="{by+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{RED_DARK}" text-anchor="middle">Zero-thickness phantom cut</text>')
 
     draw_transition_pill(p, bcx, by + bh + 4.5, "Mask", TEAL_STROKE, TEAL_STROKE)
 
@@ -178,7 +178,7 @@ def build_svg() -> str:
     p.append(f'<text x="{bx2+5:.2f}" y="{ay2+9.5:.2f}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{GREEN_DARK}">AFTER</text>')
     p.append(f'<rect x="{bx2+24}" y="{ay2+16}" width="84" height="36" rx="1.5" fill="{GREEN_TINT}" stroke="{GREEN_STROKE}" stroke-width="1.1"/>')
     p.append(f'<line x1="{bx2+24}" y1="{ay2+34}" x2="{bx2+74}" y2="{ay2+34}" stroke="{TEAL_STROKE}" stroke-width="1.4" stroke-dasharray="3.2,2"/>')
-    p.append(f'<text x="{bx2+66}" y="{ay2+27}" font-family="{FONT}" font-size="5.9" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">EmbeddedFracturePatch</text>')
+    p.append(f'<text x="{bx2+66}" y="{ay2+27}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">EmbeddedFracturePatch</text>')
     p.append(f'<text x="{bcx:.2f}" y="{ay2+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">Intact Rock Bridge Preserved</text>')
 
     p.append(f'<text x="{bcx:.2f}" y="{py+ph-8.5}" font-family="{FONT}" font-size="6.3" font-weight="600" fill="{MUTED}" text-anchor="middle">Preserves rock bridge; removes phantom cut</text>')
@@ -203,9 +203,8 @@ def build_svg() -> str:
 
     p.append(f'<rect x="{bx3:.2f}" y="{ay2:.2f}" width="{bw:.2f}" height="{bh:.2f}" rx="3" fill="{GREEN_FILL}" stroke="{GREEN_STROKE}" stroke-width="0.8"/>')
     p.append(f'<text x="{bx3+5:.2f}" y="{ay2+9.5:.2f}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{GREEN_DARK}">AFTER</text>')
-    # Unified green patch
+    # Unified green patch (no interior seam line to avoid virtual-cut confusion)
     p.append(f'<polygon points="{bx3+22},{ay2+17} {bx3+108},{ay2+17} {bx3+108},{ay2+51} {bx3+22},{ay2+51}" fill="{GREEN_TINT}" stroke="{GREEN_STROKE}" stroke-width="1.1"/>')
-    p.append(f'<line x1="{bx3+54}" y1="{ay2+17}" x2="{bx3+54}" y2="{ay2+51}" stroke="{GREEN_STROKE}" stroke-width="0.7" stroke-dasharray="2,2"/>')
     p.append(f'<text x="{ccx:.2f}" y="{ay2+37}" font-family="{FONT}" font-size="6.5" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">Merged Unified Patch</text>')
     p.append(f'<text x="{ccx:.2f}" y="{ay2+62.5}" font-family="{FONT}" font-size="6.3" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">Aligned Boundary; Zero Virtual Cuts</text>')
 
@@ -215,8 +214,9 @@ def build_svg() -> str:
     # BOTTOM POLICY BAR
     # =========================================================================
     fby = 224.0
+    # Sharp/square corners for outer policy footer bar (consistent across figs)
     p.append(
-        f'<rect x="4.0" y="{fby}" width="{W-8:.2f}" height="46.0" rx="4" '
+        f'<rect x="4.0" y="{fby}" width="{W-8:.2f}" height="46.0" '
         f'fill="{FOOTER_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(

@@ -61,7 +61,11 @@ SLATE = "#475569"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -452,12 +456,12 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
         sp.set_linewidth(0.7)
     ax_a2.text(
         0.5, 0.96, "Block #343\n270° concave notch", transform=ax_a2.transAxes,
-        ha="center", va="top", fontsize=4.6, fontweight="bold", color=CRIMSON,
+        ha="center", va="top", fontsize=6.0, fontweight="bold", color=CRIMSON,
         linespacing=1.12, bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=0.06),
     )
     ax_a2.text(
         0.5, 0.04, r"V/$V_{hull}$ = 0.77 (finite-joint)", transform=ax_a2.transAxes,
-        ha="center", va="bottom", fontsize=4.5, fontweight="bold", color=TEAL,
+        ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=0.06),
     )
     # Unified caption line centered across both sub-frames
@@ -467,7 +471,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     fig.text(
         mid_x, min(pos1.y0, pos2.y0) - 0.015,
         "20 × 20 × 20 m · 26 finite joints · 567 → 557 blocks (67 concave)",
-        ha="center", va="top", fontsize=5.7, color="#334155",
+        ha="center", va="top", fontsize=6.0, color="#334155",
     )
 
     # ------------------------------------------------------------------
@@ -488,7 +492,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     ax_b.set_yticks([1e-8, 1e-5, 1e-2, 1e1, 1e3])
     ax_b.set_xlabel(r"BSP&Merge volume, $V_{\mathrm{BSP}}$ (m³)")
     ax_b.set_ylabel(r"BRep volume, $V_{\mathrm{BRep}}$ (m³)")
-    ax_b.legend(loc="upper left", fontsize=5.5, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_b.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # Clean quantitative relative-difference summary (NO distracting inset histogram)
     ax_b.text(
@@ -498,7 +502,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
         + r"  median: $4.1 \times 10^{-15}$" + "\n"
         + r"  95th pct: $6.4 \times 10^{-14}$" + "\n"
         + r"  max: $1.5 \times 10^{-12}$",
-        transform=ax_b.transAxes, ha="right", va="bottom", fontsize=5.3,
+        transform=ax_b.transAxes, ha="right", va="bottom", fontsize=6.0,
         color="#0F172A", linespacing=1.30,
         bbox=dict(facecolor="white", edgecolor="#CBD5E1", linewidth=0.55, alpha=0.92, boxstyle="square,pad=0.30"),
     )
@@ -525,7 +529,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
         lbl = f"{v:,.1f}\nm²"
         if xi == 2:
             lbl = f"{v:,.1f} m²\n({br['EXCAVATION_FREE_FACE']['face_count']} faces)"
-        ax_c.text(xi, v + 190, lbl, ha="center", va="bottom", fontsize=5.6, fontweight="bold", color="#0F172A", linespacing=1.15)
+        ax_c.text(xi, v + 190, lbl, ha="center", va="bottom", fontsize=6.0, fontweight="bold", color="#0F172A", linespacing=1.15)
     ax_c.set_ylim(0, 8100)
     ax_c.set_xticks(x_r)
     ax_c.set_xticklabels([r[0] for r in roles], fontsize=6.6)
@@ -533,9 +537,9 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     ax_c.set_ylabel("Total surface area (m²)")
     max_da = max(abs(r[1] - r[2]) for r in roles)
     ax_c.text(0.97, 0.72, f"max |ΔA| =\n{max_da:.1e} m²", transform=ax_c.transAxes,
-              ha="right", va="top", fontsize=5.6, fontweight="bold", color=TEAL,
+              ha="right", va="top", fontsize=6.0, fontweight="bold", color=TEAL,
               bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=0.1))
-    ax_c.legend(loc="upper right", fontsize=5.5, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_c.legend(loc="upper right", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # ------------------------------------------------------------------
     # (d) Cumulative fracture sweep k=2..26 & k=23 cross-check catch
@@ -559,7 +563,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
         xytext=(12.2, 430),
         ha="center",
         va="center",
-        fontsize=5.4,
+        fontsize=6.0,
         fontweight="bold",
         color=CRIMSON,
         arrowprops=dict(arrowstyle="->", color=CRIMSON, lw=0.85, shrinkA=2, shrinkB=5),
@@ -571,7 +575,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
         xytext=(21.0, 565),
         ha="right",
         va="center",
-        fontsize=5.5,
+        fontsize=6.0,
         fontweight="bold",
         color=TEAL,
         arrowprops=dict(arrowstyle="->", color=TEAL, lw=0.75, shrinkA=2, shrinkB=4),
@@ -582,7 +586,7 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
     ax_d.set_yticks([0, 150, 300, 450, 600])
     ax_d.set_xlabel("Cumulative finite joints, $k$")
     ax_d.set_ylabel("Pre-excavation block count")
-    ax_d.legend(loc="upper left", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_d.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     svg_path = IMG_DIR / "fig12_tundemo204_dual_method_parity.svg"
     png_path = IMG_DIR / "fig12_tundemo204_dual_method_parity.png"
@@ -595,9 +599,13 @@ def _render_fig12(data: dict, render_png: Path, concave_png: Path | None = None)
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    data, render_png = _collect_data()
     json_path = OUT_DIR / "fig12_scientific_data.json"
-    json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if "--render-only" in __import__("sys").argv and json_path.is_file():
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        render_png = OUT_DIR / "tundemo204_3d_render.png"
+    else:
+        data, render_png = _collect_data()
+        json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     svg_path, png_path = _render_fig12(data, render_png)
     print(f"Saved data: {json_path}")
     print(f"Saved SVG:  {svg_path} ({svg_path.stat().st_size / 1024:.1f} KB)")

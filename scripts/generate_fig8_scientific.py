@@ -86,7 +86,11 @@ QUAL_14 = [
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -326,7 +330,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ax_a.set_xticks([0, 30, 60, 90])
     ax_a.set_xlabel(r"Z-rotation angle, $\varphi$ (deg)")
     ax_a.set_ylabel("Max vertex spread (m)")
-    ax_a.legend(loc="lower right", fontsize=5.8, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
+    ax_a.legend(loc="lower right", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
 
     # Compact inset showing ALL 4 split points at phi = 30 deg cleanly above the curve
     ins_a = ax_a.inset_axes([0.12, 0.62, 0.36, 0.33])
@@ -343,7 +347,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ins_a.set_ylim(min(min(zs), 0.0) - z_pad, max(max(zs), 0.0) + z_pad)
     ins_a.set_xticks([])
     ins_a.set_yticks([])
-    ins_a.set_title(r"$\varphi = 30^\circ$ ($\times 10^{-16}$ m)", fontsize=5.5, pad=1.5, color="#334155")
+    ins_a.set_title(r"φ = 30° ($\times 10^{-16}$ m)", fontsize=6.0, pad=1.5, color="#334155")
     for sp in ins_a.spines.values():
         sp.set_linewidth(0.55)
         sp.set_color("#64748B")
@@ -370,9 +374,9 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ax_b.scatter(ranks, v_actual, s=24, color=NAVY, edgecolor="white", linewidth=0.4, zorder=5, label=r"Extracted, $V_i$ (14 blocks)")
 
     # Concise tier labels for the three analytical volume groups
-    ax_b.text(3.5, 0.008, r"6 × 1/48 m³", ha="center", va="center", fontsize=5.5, color=SLATE, fontweight="bold")
-    ax_b.text(9.5, 0.114, r"6 × 5/48 m³", ha="center", va="bottom", fontsize=5.5, color=SLATE, fontweight="bold")
-    ax_b.text(13.5, 0.134, r"2 × 1/8 m³", ha="center", va="bottom", fontsize=5.5, color=SLATE, fontweight="bold")
+    ax_b.text(3.5, 0.008, r"6 × 1/48 m³", ha="center", va="center", fontsize=6.0, color=SLATE, fontweight="bold")
+    ax_b.text(9.5, 0.114, r"6 × 5/48 m³", ha="center", va="bottom", fontsize=6.0, color=SLATE, fontweight="bold")
+    ax_b.text(13.5, 0.134, r"2 × 1/8 m³", ha="center", va="bottom", fontsize=6.0, color=SLATE, fontweight="bold")
 
     ax_b.text(
         10.5,
@@ -381,7 +385,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
         + rf"($\leq {max_rel_eps:.0f}\,\varepsilon_{{mach}}$, $\Sigma V = {sum_vol:.3f}$ m³)",
         ha="center",
         va="center",
-        fontsize=5.3,
+        fontsize=6.0,
         color=NAVY,
         fontweight="bold",
         linespacing=1.25,
@@ -393,7 +397,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ax_b.set_yticks([0.00, 0.04, 0.08, 0.12])
     ax_b.set_xlabel("Sorted block index (4-plane concurrence)")
     ax_b.set_ylabel(r"Block volume, $V_i$ (m³)")
-    ax_b.legend(loc="lower right", bbox_to_anchor=(0.99, 0.02), fontsize=5.7, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
+    ax_b.legend(loc="lower right", bbox_to_anchor=(0.99, 0.02), fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
 
     # Larger transparent 3D exploded 14-block inset centered in upper-left open zone
     if blocks_3d is not None:
@@ -441,7 +445,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
         "Canonical case\n([0, 0.6] + [0.4, 0.8])",
         xy=(0.20, 0.184),
         xytext=(0.185, 0.068),
-        fontsize=5.9,
+        fontsize=6.0,
         color="#0F172A",
         ha="left",
         arrowprops=dict(arrowstyle="->", color="#0F172A", lw=0.65),
@@ -452,7 +456,7 @@ def _render_fig8(data: dict, blocks_3d: list[tuple[np.ndarray, list[np.ndarray]]
     ax_c.set_yticks([0.0, 0.1, 0.2, 0.3])
     ax_c.set_xlabel(r"Injected overlap / missing void, $2\delta$ (m³)")
     ax_c.set_ylabel("Detected volume error (m³)")
-    ax_c.legend(loc="upper left", fontsize=5.8, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
+    ax_c.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.22, handletextpad=0.35)
 
     # ------------------------------------------------------------------
     # (d) Live fault-injection 6 x 5 audit matrix

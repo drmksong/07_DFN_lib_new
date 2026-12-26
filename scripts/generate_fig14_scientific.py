@@ -58,7 +58,11 @@ SLATE = "#475569"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -270,14 +274,14 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
         dy_factor = 1.65 if idx < 4 else 1.48
         ha = "center" if idx < 4 else "right"
         ax_a.text(ks[idx], max(t1[idx], t2[idx]) * dy_factor, f"{blks[idx]} blk",
-                  ha=ha, va="bottom", fontsize=5.3, fontweight="bold", color="#334155")
+                  ha=ha, va="bottom", fontsize=6.0, fontweight="bold", color="#334155")
     ax_a.set_xlim(0.5, 27.8)
     ax_a.set_ylim(0.12, 1400)
     ax_a.set_xticks([2, 6, 10, 14, 26])
     ax_a.set_yticks([0.1, 1, 10, 100, 1000])
     ax_a.set_xlabel("Cumulative finite joints, $k$")
     ax_a.set_ylabel("Reconstruction time (s)")
-    ax_a.legend(loc="upper left", fontsize=5.4, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_a.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # ------------------------------------------------------------------
     # (b) M2 k=26 stage-by-stage breakdown (364.3 s)
@@ -293,7 +297,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_b.barh(y_s, vals, height=0.60, color=colors_s, edgecolor="#0F172A", lw=0.60, zorder=3)
     for yi, v in zip(y_s, vals):
         pct = 100.0 * v / tot_s
-        ax_b.text(v + 5.0, yi, f"{v:.1f} s ({pct:.1f}%)", va="center", ha="left", fontsize=5.4, fontweight="bold", color="#0F172A")
+        ax_b.text(v + 5.0, yi, f"{v:.1f} s ({pct:.1f}%)", va="center", ha="left", fontsize=6.0, fontweight="bold", color="#0F172A")
     ax_b.set_xlim(0, 325)
     ax_b.set_yticks(y_s)
     ax_b.set_yticklabels([r["stage"] for r in st], fontsize=6.0)
@@ -316,16 +320,16 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_c.bar(x_e - w / 2, t_m1, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="BSP&Merge (oracle)", zorder=3)
     ax_c.bar(x_e + w / 2, t_m2, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="BRep (primary)", zorder=3)
     for xi, v1, v2 in zip(x_e, t_m1, t_m2):
-        ax_c.text(xi - w / 2, v1 * 1.18, f"{v1:.0f}s" if v1 >= 20 else f"{v1:.1f}s", ha="center", va="bottom", fontsize=5.1, fontweight="bold", color=TEAL)
-        ax_c.text(xi + w / 2, v2 * 1.18, f"{v2:.0f}s" if v2 >= 20 else f"{v2:.1f}s", ha="center", va="bottom", fontsize=5.1, fontweight="bold", color=NAVY)
-    ax_c.set_ylim(1, 28000)
+        ax_c.text(xi - w / 2, v1 * 1.18, f"{v1:.0f}s" if v1 >= 20 else f"{v1:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL)
+        ax_c.text(xi + w / 2, v2 * 1.18, f"{v2:.0f}s" if v2 >= 20 else f"{v2:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=NAVY)
+    ax_c.set_ylim(1, 140000)
     ax_c.set_xticks(x_e)
     ax_c.set_xticklabels(cats, fontsize=6.4)
     ax_c.set_yticks([1, 10, 100, 1000, 10000])
     ax_c.set_ylabel("Wall-clock time (s)")
-    ax_c.legend(loc="upper right", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_c.legend(loc="upper right", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
     ax_c.text(0.03, 0.94, "At k = 26 (567 blks):\nBSP&Merge 4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
-              ha="left", va="top", fontsize=5.1, fontweight="bold", color=TEAL,
+              ha="left", va="top", fontsize=6.0, fontweight="bold", color=TEAL,
               bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.08))
 
     # ------------------------------------------------------------------
@@ -365,7 +369,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
                 ax_d.text(c + 0.5, r + 0.5, "0", ha="center", va="center", fontsize=6.4, color="#CBD5E1", zorder=4)
 
     ax_d.set_xticks(np.arange(n_cls) + 0.5)
-    ax_d.set_xticklabels(col_labels, fontsize=5.8)
+    ax_d.set_xticklabels(col_labels, fontsize=6.0)
     ax_d.set_yticks(np.arange(n_cls) + 0.5)
     ax_d.set_yticklabels(row_labels, fontsize=6.0)
     ax_d.tick_params(length=0, pad=3)
@@ -383,9 +387,12 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    data = _collect_data()
     json_path = OUT_DIR / "fig14_scientific_data.json"
-    json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if "--render-only" in __import__("sys").argv and json_path.is_file():
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    else:
+        data = _collect_data()
+        json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     svg_path, png_path = _render_fig14(data)
     print(f"Saved data: {json_path}")
     print(f"Saved SVG:  {svg_path} ({svg_path.stat().st_size / 1024:.1f} KB)")

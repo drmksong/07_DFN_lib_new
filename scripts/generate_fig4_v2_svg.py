@@ -86,15 +86,15 @@ def build_svg() -> str:
     p.append(f'<rect x="0" y="0" width="{W:.2f}" height="{H:.2f}" fill="#FFFFFF"/>')
 
     # =========================================================================
-    # PANEL (a): x=2..231 (w=229), y=2..294 (h=292)
+    # PANEL (a): x=2..231 (w=229), y=2..294 (h=292) — sharp outer corners
     # =========================================================================
     ax, aw = 2.0, 229.0
     p.append(
-        f'<rect x="{ax}" y="2" width="{aw}" height="292" rx="4" '
+        f'<rect x="{ax}" y="2" width="{aw}" height="292" '
         f'fill="#FFFFFF" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {ax+4} 2 H {ax+aw-4} Q {ax+aw} 2 {ax+aw} 6 V 22 H {ax} V 6 Q {ax} 2 {ax+4} 2 Z" '
+        f'<rect x="{ax}" y="2" width="{aw}" height="20" '
         f'fill="{PANEL_HDR_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -122,12 +122,12 @@ def build_svg() -> str:
         f'fill="{BLUE_TINT}" fill-opacity="0.7" stroke="none"/>'
     )
     p.append(
-        f'<text x="80" y="59" font-family="{FONT}" font-size="6.9" font-weight="700" '
+        f'<text x="72" y="52" font-family="{FONT}" font-size="6.8" font-weight="700" '
         f'fill="{BLUE_DARK}" text-anchor="middle">2D Face Loop</text>'
     )
     p.append(
-        f'<text x="80" y="67" font-family="{FONT}" font-size="6.5" font-weight="600" '
-        f'fill="{BLUE_STROKE}" text-anchor="middle">(CCW)</text>'
+        f'<text x="72" y="60" font-family="{FONT}" font-size="6.2" font-weight="600" '
+        f'fill="{BLUE_STROKE}" text-anchor="middle">(CCW, left side)</text>'
     )
 
     # Edges around vertex v: e1 (incoming left), e2 (up-right), e3 (down-right), e4 (down-left)
@@ -168,33 +168,37 @@ def build_svg() -> str:
         f'{tspan_sub("e", "4")}</text>'
     )
 
-    # Minimal turn angle arc theta_min from reverse of e1 toward e2
+    # Minimal CW turn angle arc theta_min from reverse of e1 (-e1) toward e2
     p.append(
         f'<path d="M {vx-17} {vy+2.2} A 17 17 0 0 1 {vx+14} {vy-9.7}" '
         f'fill="none" stroke="{GREEN_STROKE}" stroke-width="1.3" marker-end="url(#arr-green)"/>'
     )
     p.append(
-        f'<text x="{vx-2}" y="{vy-22}" font-family="{FONT}" font-size="7.1" font-weight="700" fill="{GREEN_DARK}">'
-        f'{tspan_sub("θ", "min")}</text>'
+        f'<text x="{vx-24}" y="{vy+10.5}" font-family="{FONT}" font-size="6.0" font-weight="600" fill="{BLUE_DARK}" text-anchor="middle">'
+        f'{tspan_sub("−e", "1", "", 4.5)}</text>'
+    )
+    p.append(
+        f'<text x="{vx-3}" y="{vy-9.0}" font-family="{FONT}" font-size="6.4" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">'
+        f'{tspan_sub("θ", "min", "", 4.6)}</text>'
     )
 
-    # Vertex v dot
+    # Vertex v dot & non-overlapping label placed cleanly between e3 and e4
     p.append(f'<circle cx="{vx}" cy="{vy}" r="2.8" fill="{NAVY}"/>')
     p.append(
-        f'<text x="{vx-3}" y="{vy+12}" font-family="{FONT}" font-size="7.5" font-weight="700" fill="{NAVY}">v</text>'
+        f'<text x="{vx+1.5}" y="{vy+12.5}" font-family="{FONT}" font-size="7.3" font-weight="700" fill="{NAVY}" text-anchor="start">v</text>'
     )
 
     # Rule note on right of (1)
     p.append(
-        f'<rect x="132" y="121" width="86" height="27" rx="2.5" fill="#FFFFFF" stroke="{SUB_STROKE}" stroke-width="0.6"/>'
+        f'<rect x="122" y="121" width="96" height="27" rx="2.5" fill="#FFFFFF" stroke="{SUB_STROKE}" stroke-width="0.6"/>'
     )
     p.append(
-        f'<text x="175" y="131" font-family="{FONT}" font-size="6.4" font-weight="600" fill="{BODY}" text-anchor="middle">'
-        f'Select min positive turn</text>'
+        f'<text x="170" y="131" font-family="{FONT}" font-size="6.1" font-weight="600" fill="{BODY}" text-anchor="middle">'
+        f'{tspan_sub("Min CW angle θ", "min", " from −e", 4.6)}{tspan_sub("", "1", "", 4.6)}</text>'
     )
     p.append(
-        f'<text x="175" y="141" font-family="{FONT}" font-size="6.4" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">'
-        f'{tspan_sub("θ", "min", " around vertex v")}</text>'
+        f'<text x="170" y="141" font-family="{FONT}" font-size="6.1" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">'
+        f'(sharpest left turn → CCW loop)</text>'
     )
 
     # --- Sub-block (2): 3D Right-Turn Dihedral Shell Stitching ---
@@ -268,15 +272,15 @@ def build_svg() -> str:
     )
 
     # =========================================================================
-    # PANEL (b): x=235..464 (w=229), y=2..294 (h=292)
+    # PANEL (b): x=235..464 (w=229), y=2..294 (h=292) — sharp outer corners
     # =========================================================================
     bx, bw = 235.0, 229.0
     p.append(
-        f'<rect x="{bx}" y="2" width="{bw}" height="292" rx="4" '
+        f'<rect x="{bx}" y="2" width="{bw}" height="292" '
         f'fill="#FFFFFF" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {bx+4} 2 H {bx+bw-4} Q {bx+bw} 2 {bx+bw} 6 V 22 H {bx} V 6 Q {bx} 2 {bx+4} 2 Z" '
+        f'<rect x="{bx}" y="2" width="{bw}" height="20" '
         f'fill="{PANEL_HDR_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -303,12 +307,12 @@ def build_svg() -> str:
         f'<text x="{mx+35}" y="69" font-family="{FONT}" font-size="7.5" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">Face B</text>'
     )
 
-    # Opposite half-edges on shared seam
+    # Opposite half-edges on shared seam (both faces CCW: Face A right edge UP, Face B left edge DOWN)
     p.append(
-        f'<line x1="{mx-4}" y1="46" x2="{mx-4}" y2="88" stroke="{BLUE_DARK}" stroke-width="1.5" marker-end="url(#arr-blue)"/>'
+        f'<line x1="{mx-4}" y1="88" x2="{mx-4}" y2="46" stroke="{BLUE_DARK}" stroke-width="1.5" marker-end="url(#arr-blue)"/>'
     )
     p.append(
-        f'<line x1="{mx+4}" y1="88" x2="{mx+4}" y2="46" stroke="{TEAL_DARK}" stroke-width="1.5" marker-end="url(#arr-teal)"/>'
+        f'<line x1="{mx+4}" y1="46" x2="{mx+4}" y2="88" stroke="{TEAL_DARK}" stroke-width="1.5" marker-end="url(#arr-teal)"/>'
     )
     p.append(
         f'<text x="{mx-10}" y="113" font-family="{FONT}" font-size="6.6" font-weight="700" fill="{BLUE_DARK}" text-anchor="end">'

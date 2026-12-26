@@ -274,7 +274,7 @@ def build_svg() -> str:
     ]
     for qx, qw, qfill, qstroke, qtxt_col, qlabel in pills:
         add(f'      <rect x="{qx}" y="149.2" width="{qw}" height="16.5" rx="8.25" fill="{qfill}" stroke="{qstroke}" stroke-width="0.75"/>')
-        add(f'      <text x="{qx + qw/2:.2f}" y="159.7" text-anchor="middle" font-size="5.95" font-weight="bold" fill="{qtxt_col}">{esc(qlabel)}</text>')
+        add(f'      <text x="{qx + qw/2:.2f}" y="159.7" text-anchor="middle" font-size="6.0" font-weight="bold" fill="{qtxt_col}">{esc(qlabel)}</text>')
     add('    </g>')
 
     # Green approved arrow 4 -> 5

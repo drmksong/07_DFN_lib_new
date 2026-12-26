@@ -77,13 +77,13 @@ def draw_pillar_frame(
     stroke: str,
     title_color: str,
 ) -> None:
+    # Sharp/square corners for outer cards (consistent with Fig. 3–5)
     p.append(
-        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="4" '
+        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" '
         f'fill="#FFFFFF" stroke="{stroke}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {x+4:.2f} {y:.2f} H {x+w-4:.2f} Q {x+w:.2f} {y:.2f} {x+w:.2f} {y+4:.2f} '
-        f'V {y+19:.2f} H {x:.2f} V {y+4:.2f} Q {x:.2f} {y:.2f} {x+4:.2f} {y:.2f} Z" '
+        f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="19.00" '
         f'fill="{hdr_fill}" stroke="{stroke}" stroke-width="1.0"/>'
     )
     p.append(
@@ -106,7 +106,7 @@ def draw_check_list(
             f'fill="{NAVY}">• {chk}</text>'
         )
         p.append(
-            f'<text x="{x+7:.2f}" y="{iy+8.2:.2f}" font-family="{FONT}" font-size="5.8" font-weight="500" '
+            f'<text x="{x+7:.2f}" y="{iy+8.2:.2f}" font-family="{FONT}" font-size="6.0" font-weight="500" '
             f'fill="{MUTED}">{desc}</text>'
         )
 
@@ -134,10 +134,10 @@ def build_svg() -> str:
     p.append(f'<rect x="0" y="0" width="{W:.2f}" height="{H:.2f}" fill="#FFFFFF"/>')
 
     # =========================================================================
-    # TOP INPUT BANNER (y=4, h=35)
+    # TOP INPUT BANNER (y=4, h=35) — sharp outer corners
     # =========================================================================
     p.append(
-        f'<rect x="4" y="4" width="{W-8:.2f}" height="35" rx="4" '
+        f'<rect x="4" y="4" width="{W-8:.2f}" height="35" '
         f'fill="{SUB_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -149,7 +149,7 @@ def build_svg() -> str:
         f'fill="{BLUE_DARK}" text-anchor="middle">Unapproved CandidateBlockSystem</text>'
     )
     p.append(
-        f'<text x="106" y="28.8" font-family="{FONT}" font-size="5.9" font-weight="600" '
+        f'<text x="106" y="28.8" font-family="{FONT}" font-size="6.0" font-weight="600" '
         f'fill="{MUTED}" text-anchor="middle">BRep (Primary) or BSP&amp;Merge (Optional Oracle)</text>'
     )
     p.append(
@@ -165,7 +165,7 @@ def build_svg() -> str:
     )
     p.append(
         f'<text x="341" y="28.8" font-family="{FONT}" font-size="6.0" font-weight="600" '
-        f'fill="{BLUE_DARK}" text-anchor="middle">paper-p4 (14 required checks)  |  fast_dev (11 dev checks)</text>'
+        f'fill="{BLUE_DARK}" text-anchor="middle">Full Publication Profile (14 required checks, 4 pillars)</text>'
     )
 
     # Subtle flow connector from Top Banner into Pillar grid
@@ -199,9 +199,9 @@ def build_svg() -> str:
     # Small red bowtie self-intersection rejected badge (top-right inside schematic)
     p.append(f'<polygon points="{sx+56},{sy+14} {sx+74},{sy+28} {sx+74},{sy+14} {sx+56},{sy+28}" fill="{RED_TINT}" stroke="{RED_STROKE}" stroke-width="0.9"/>')
     p.append(f'<circle cx="{sx+65}" cy="{sy+21}" r="1.9" fill="{RED_DARK}"/>')
-    p.append(f'<text x="{sx+65}" y="{sy+37}" font-family="{FONT}" font-size="4.6" font-weight="700" fill="{RED_DARK}" text-anchor="middle">Rejected</text>')
+    p.append(f'<text x="{sx+65}" y="{sy+38}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{RED_DARK}" text-anchor="middle">Rejected</text>')
     # Schematic caption
-    p.append(f'<text x="{sx+sw/2}" y="{sy+54.5}" font-family="{FONT}" font-size="5.5" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">Valid V–E–F &amp; No Crossings</text>')
+    p.append(f'<text x="{sx+sw/2}" y="{sy+54.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">V–E–F, No Crossings</text>')
 
     draw_check_list(
         p, x1 + 96.0, y1 + 36.0, 20.0,
@@ -230,8 +230,8 @@ def build_svg() -> str:
     p.append(f'<text x="{sx2+59}" y="{sy2+28}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">-e</text>')
     # Parity badge
     p.append(f'<rect x="{sx2+26}" y="{sy2+36}" width="30" height="10" rx="5" fill="{GREEN_STROKE}"/>')
-    p.append(f'<text x="{sx2+41}" y="{sy2+43}" font-family="{FONT}" font-size="5.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Σ = 0</text>')
-    p.append(f'<text x="{sx2+sw/2}" y="{sy2+54.5}" font-family="{FONT}" font-size="5.5" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">Closed Shell &amp; Genus g ≥ 0</text>')
+    p.append(f'<text x="{sx2+41}" y="{sy2+43.2}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="#FFFFFF" text-anchor="middle">Σ = 0</text>')
+    p.append(f'<text x="{sx2+sw/2}" y="{sy2+54.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">Closed Shell, g ≥ 0</text>')
 
     draw_check_list(
         p, x2 + 96.0, y1 + 36.0, 20.0,
@@ -263,7 +263,7 @@ def build_svg() -> str:
     p.append(f'<line x1="{sx3+27}" y1="{sy3+14}" x2="{sx3+17}" y2="{sy3+8}" stroke="{GREEN_STROKE}" stroke-width="1.1" marker-end="url(#arr-green)"/>')
     p.append(f'<line x1="{sx3+58}" y1="{sy3+27}" x2="{sx3+70}" y2="{sy3+31}" stroke="{GREEN_STROKE}" stroke-width="1.1" marker-end="url(#arr-green)"/>')
     p.append(f'<line x1="{sx3+24}" y1="{sy3+30}" x2="{sx3+12}" y2="{sy3+34}" stroke="{GREEN_STROKE}" stroke-width="1.1" marker-end="url(#arr-green)"/>')
-    p.append(f'<text x="{sx3+sw/2}" y="{sy3+54.5}" font-family="{FONT}" font-size="5.5" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">{tspan_sub("Single Solid, V", "i", " &gt; 0, Outward n")}</text>')
+    p.append(f'<text x="{sx3+sw/2}" y="{sy3+54.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">{tspan_sub("Solid, V", "i", " &gt; 0, Outward n", 4.6)}</text>')
 
     draw_check_list(
         p, x1 + 96.0, y2 + 36.0, 20.0,
@@ -288,11 +288,11 @@ def build_svg() -> str:
     p.append(f'<polygon points="{fx+31},{fy} {fx+fw},{fy} {fx+fw},{fy+22} {fx+25},{fy+20}" fill="{TEAL_TINT}" stroke="{FRAME_STROKE}" stroke-width="0.9"/>')
     p.append(f'<polygon points="{fx},{fy+18} {fx+25},{fy+20} {fx+34},{fy+fh} {fx},{fy+fh}" fill="{GREEN_TINT}" stroke="{FRAME_STROKE}" stroke-width="0.9"/>')
     p.append(f'<polygon points="{fx+25},{fy+20} {fx+fw},{fy+22} {fx+fw},{fy+fh} {fx+34},{fy+fh}" fill="#E0E7FF" stroke="{FRAME_STROKE}" stroke-width="0.9"/>')
-    p.append(f'<text x="{fx+14}" y="{fy+11.5}" font-family="{FONT}" font-size="5.6" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">{tspan_sub("B", "1")}</text>')
-    p.append(f'<text x="{fx+43}" y="{fy+12}" font-family="{FONT}" font-size="5.6" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">{tspan_sub("B", "2")}</text>')
-    p.append(f'<text x="{fx+15}" y="{fy+30}" font-family="{FONT}" font-size="5.6" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">{tspan_sub("B", "3")}</text>')
-    p.append(f'<text x="{fx+44}" y="{fy+31}" font-family="{FONT}" font-size="5.6" font-weight="700" fill="{NAVY}" text-anchor="middle">{tspan_sub("B", "4")}</text>')
-    p.append(f'<text x="{sx4+sw/2}" y="{sy4+54.5}" font-family="{FONT}" font-size="5.5" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">{tspan_sub("1:1 Partition: ΣV", "i", " = ")}{tspan_sub("V", "domain")}</text>')
+    p.append(f'<text x="{fx+14}" y="{fy+11.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">{tspan_sub("B", "1", "", 4.6)}</text>')
+    p.append(f'<text x="{fx+43}" y="{fy+12}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">{tspan_sub("B", "2", "", 4.6)}</text>')
+    p.append(f'<text x="{fx+15}" y="{fy+30}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{GREEN_DARK}" text-anchor="middle">{tspan_sub("B", "3", "", 4.6)}</text>')
+    p.append(f'<text x="{fx+44}" y="{fy+31}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{NAVY}" text-anchor="middle">{tspan_sub("B", "4", "", 4.6)}</text>')
+    p.append(f'<text x="{sx4+sw/2}" y="{sy4+54.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{TEAL_DARK}" text-anchor="middle">{tspan_sub("ΣV", "i", " = ", 4.6)}{tspan_sub("V", "domain", " (1:1)", 4.4)}</text>')
 
     draw_check_list(
         p, x2 + 96.0, y2 + 30.0, 15.2,
@@ -316,14 +316,13 @@ def build_svg() -> str:
     by = 252.0
     bh = 86.0
 
-    # Bottom-Left: Adversarial Fault-Injection Audit (with mini fault icons)
+    # Bottom-Left: Adversarial Fault-Injection Audit — sharp outer corners
     p.append(
-        f'<rect x="{x1}" y="{by}" width="{cw}" height="{bh}" rx="4" '
+        f'<rect x="{x1}" y="{by}" width="{cw}" height="{bh}" '
         f'fill="#FFFFFF" stroke="{RED_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {x1+4} {by} H {x1+cw-4} Q {x1+cw} {by} {x1+cw} {by+4} '
-        f'V {by+19} H {x1} V {by+4} Q {x1} {by} {x1+4} {by} Z" '
+        f'<rect x="{x1}" y="{by}" width="{cw}" height="19" '
         f'fill="{RED_TINT}" stroke="{RED_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -365,14 +364,13 @@ def build_svg() -> str:
             f'→ {detector}</text>'
         )
 
-    # Bottom-Right: Deterministic 4-Way Approval Gate
+    # Bottom-Right: Deterministic 4-Way Approval Gate — sharp outer corners
     p.append(
-        f'<rect x="{x2}" y="{by}" width="{cw}" height="{bh}" rx="4" '
+        f'<rect x="{x2}" y="{by}" width="{cw}" height="{bh}" '
         f'fill="#FFFFFF" stroke="{GREEN_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {x2+4} {by} H {x2+cw-4} Q {x2+cw} {by} {x2+cw} {by+4} '
-        f'V {by+19} H {x2} V {by+4} Q {x2} {by} {x2+4} {by} Z" '
+        f'<rect x="{x2}" y="{by}" width="{cw}" height="19" '
         f'fill="{GREEN_TINT}" stroke="{GREEN_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -407,7 +405,7 @@ def build_svg() -> str:
         f'fill="{GREEN_DARK}" text-anchor="middle">SUCCESS → ValidatedBlockSystem + report.json</text>'
     )
     p.append(
-        f'<text x="{x2+cw/2}" y="{by+77.5}" font-family="{FONT}" font-size="5.9" font-weight="600" '
+        f'<text x="{x2+cw/2}" y="{by+77.5}" font-family="{FONT}" font-size="6.0" font-weight="600" '
         f'fill="{MUTED}" text-anchor="middle">Opt-in repaired candidates must re-pass Pillars 1–4 before approval.</text>'
     )
 

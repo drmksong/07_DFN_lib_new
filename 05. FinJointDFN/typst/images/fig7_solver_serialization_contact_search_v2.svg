@@ -3,21 +3,32 @@
 <marker id="arr-navy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.0" markerHeight="5.0" orient="auto"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#111827"/></marker>
 </defs>
 <rect x="0" y="0" width="465.84" height="292.00" fill="#FFFFFF"/>
-<rect x="4.0" y="4.0" width="226.0" height="230.0" rx="4" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
-<path d="M 8.0 4.0 H 226.0 Q 230.0 4.0 230.0 8.0 V 26.0 H 4.0 V 8.0 Q 4.0 4.0 8.0 4.0 Z" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="4.0" y="4.0" width="226.0" height="230.0" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="4.0" y="4.0" width="226.0" height="22" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
 <text x="12.0" y="18.5" font-family="Arial, Helvetica, sans-serif" font-size="8.0" font-weight="700" fill="#111827">(a) Excavation Carving, Role Tagging &amp; Lineage</text>
 <rect x="24.0" y="32.0" width="186.0" height="110.0" fill="#F3F8FE" stroke="#111827" stroke-width="1.5"/>
+<polygon points="84.0,32.0 152.0,32.0 155.5,70.5 81.0,72.9" fill="#DCEAF9" fill-opacity="0.72" stroke="none"/>
+<polygon points="81.0,72.9 155.5,70.5 159.4,113.6 78.2,111.8" fill="#FFFBEB" fill-opacity="0.95" stroke="none"/>
+<polygon points="24.0,74.0 81.0,72.9 78.2,111.8 24.0,110.0" fill="#F1F5F9" fill-opacity="0.88" stroke="none"/>
+<polygon points="155.5,70.5 210.0,68.0 210.0,116.0 159.4,113.6" fill="#F1F5F9" fill-opacity="0.88" stroke="none"/>
 <line x1="84.0" y1="32.0" x2="76.0" y2="142.0" stroke="#2F855A" stroke-width="1.6"/>
 <line x1="152.0" y1="32.0" x2="162.0" y2="142.0" stroke="#2F855A" stroke-width="1.6"/>
 <line x1="24.0" y1="74.0" x2="210.0" y2="68.0" stroke="#2F855A" stroke-width="1.6"/>
 <line x1="24.0" y1="110.0" x2="210.0" y2="116.0" stroke="#2F855A" stroke-width="1.6"/>
+<rect x="24.0" y="32.0" width="186.0" height="110.0" fill="none" stroke="#111827" stroke-width="1.5"/>
 <line x1="36.0" y1="54.0" x2="66.0" y2="46.0" stroke="#1B8A8A" stroke-width="1.5" stroke-dasharray="3,2"/>
-<path d="M 93.0 116.0 L 93.0 90.0 A 24 24 0 0 1 141.0 90.0 L 141.0 116.0 Z" fill="#FFFFFF" stroke="#DC2626" stroke-width="2.0"/>
-<text x="117.0" y="94.0" font-family="Arial, Helvetica, sans-serif" font-size="6.7" font-weight="700" fill="#991B1B" text-anchor="middle">Excavation</text>
-<text x="117.0" y="103.0" font-family="Arial, Helvetica, sans-serif" font-size="6.7" font-weight="700" fill="#991B1B" text-anchor="middle">Void</text>
-<text x="52.0" y="95.0" font-family="Arial, Helvetica, sans-serif" font-size="6.7" font-weight="700" fill="#1E4E8C" text-anchor="middle">Block #12</text>
-<text x="118.0" y="54.0" font-family="Arial, Helvetica, sans-serif" font-size="6.7" font-weight="700" fill="#1E4E8C" text-anchor="middle">Block #13</text>
-<text x="186.0" y="96.0" font-family="Arial, Helvetica, sans-serif" font-size="6.7" font-weight="700" fill="#1E4E8C" text-anchor="middle">Block #14</text>
+<path d="M 95.0 114.0 L 95.0 90.0 A 22 22 0 0 1 139.0 90.0 L 139.0 114.0 Z" fill="#FFFFFF" stroke="#DC2626" stroke-width="2.0"/>
+<text x="117.0" y="90.0" font-family="Arial, Helvetica, sans-serif" font-size="6.4" font-weight="700" fill="#991B1B" text-anchor="middle">Excavation</text>
+<text x="117.0" y="98.5" font-family="Arial, Helvetica, sans-serif" font-size="6.4" font-weight="700" fill="#991B1B" text-anchor="middle">Void</text>
+<text x="117.0" y="107.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#DC2626" text-anchor="middle">(removed)</text>
+<text x="52.0" y="94.5" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="700" fill="#1F2937" text-anchor="middle">unchanged</text>
+<text x="118.0" y="53.0" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="700" fill="#1E4E8C" text-anchor="middle">modified</text>
+<text x="186.0" y="95.5" font-family="Arial, Helvetica, sans-serif" font-size="6.2" font-weight="700" fill="#1F2937" text-anchor="middle">unchanged</text>
+<text x="117.0" y="130.5" font-family="Arial, Helvetica, sans-serif" font-size="6.1" font-weight="700" fill="#92400E" text-anchor="middle">split</text>
+<path d="M 107.0,128.5 Q 88.0,128.5 87.0,98.0" fill="none" stroke="#B45309" stroke-width="0.9"/>
+<path d="M 127.0,128.5 Q 146.0,128.5 147.0,98.0" fill="none" stroke="#B45309" stroke-width="0.9"/>
+<circle cx="87.0" cy="98.0" r="1.5" fill="#B45309"/>
+<circle cx="147.0" cy="98.0" r="1.5" fill="#B45309"/>
 <rect x="12.0" y="148.0" width="210.0" height="36.0" rx="3" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
 <line x1="20.0" y1="159.0" x2="36.0" y2="159.0" stroke="#DC2626" stroke-width="2.0"/>
 <text x="40.0" y="161.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B">EXCAVATION_FREE_FACE</text>
@@ -37,40 +48,40 @@
 <text x="144.00" y="215.6" font-family="Arial, Helvetica, sans-serif" font-size="6.1" font-weight="700" fill="#92400E" text-anchor="middle">split</text>
 <rect x="169.00" y="207.0" width="44.0" height="13" rx="2.5" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.8"/>
 <text x="191.00" y="215.6" font-family="Arial, Helvetica, sans-serif" font-size="6.1" font-weight="700" fill="#991B1B" text-anchor="middle">removed</text>
-<rect x="235.84" y="4.0" width="226.0" height="230.0" rx="4" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
-<path d="M 239.84 4.0 H 457.84000000000003 Q 461.84000000000003 4.0 461.84000000000003 8.0 V 26.0 H 235.84 V 8.0 Q 235.84 4.0 239.84 4.0 Z" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
-<text x="243.84" y="18.5" font-family="Arial, Helvetica, sans-serif" font-size="7.8" font-weight="700" fill="#111827">(b) Solver-Neutral Bundle (p4.v1 JSON+NPZ)</text>
+<rect x="235.84" y="4.0" width="226.0" height="230.0" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="235.84" y="4.0" width="226.0" height="22" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+<text x="243.84" y="18.5" font-family="Arial, Helvetica, sans-serif" font-size="7.3" font-weight="700" fill="#111827">(b) Solver-Neutral Bundle (JSON+NPZ, schema p4.v1)</text>
 <rect x="243.84" y="34.0" width="210.0" height="29.5" rx="3" fill="#F1F5F9" stroke="#2B3E50" stroke-width="0.9"/>
 <text x="249.84" y="45.8" font-family="Arial, Helvetica, sans-serif" font-size="7.4" font-weight="700" fill="#111827">manifest.json</text>
-<text x="249.84" y="56.5" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="500" fill="#4B5563">SHA-256 digests, schema p4.v1, metadata</text>
+<text x="249.84" y="56.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="500" fill="#4B5563">SHA-256 digests, schema p4.v1, metadata</text>
 <rect x="405.84000000000003" y="40.5" width="42" height="13" rx="6.5" fill="#FFFFFF" stroke="#2B3E50" stroke-width="0.8"/>
 <text x="426.84000000000003" y="49.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#111827" text-anchor="middle">Integrity</text>
 <rect x="243.84" y="69.5" width="210.0" height="29.5" rx="3" fill="#F3F8FE" stroke="#2B6CB0" stroke-width="0.9"/>
 <text x="249.84" y="81.3" font-family="Arial, Helvetica, sans-serif" font-size="7.4" font-weight="700" fill="#111827">model.json</text>
-<text x="249.84" y="92.0" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="500" fill="#4B5563">BlockCandidate, Shell, FaceInterface, roles</text>
+<text x="249.84" y="92.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="500" fill="#4B5563">BlockCandidate, Shell, FaceInterface, roles</text>
 <rect x="405.84000000000003" y="76.0" width="42" height="13" rx="6.5" fill="#FFFFFF" stroke="#2B6CB0" stroke-width="0.8"/>
 <text x="426.84000000000003" y="84.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#1E4E8C" text-anchor="middle">Topology</text>
 <rect x="243.84" y="105.0" width="210.0" height="29.5" rx="3" fill="#F0FAFA" stroke="#1B8A8A" stroke-width="0.9"/>
 <text x="249.84" y="116.8" font-family="Arial, Helvetica, sans-serif" font-size="7.4" font-weight="700" fill="#111827">geometry.npz</text>
-<text x="249.84" y="127.5" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="500" fill="#4B5563">float64 coords, int64 indices (allow_pickle=False)</text>
+<text x="249.84" y="127.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="500" fill="#4B5563">float64 coords, int64 indices (allow_pickle=False)</text>
 <rect x="405.84000000000003" y="111.5" width="42" height="13" rx="6.5" fill="#FFFFFF" stroke="#1B8A8A" stroke-width="0.8"/>
 <text x="426.84000000000003" y="120.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#0F766E" text-anchor="middle">Arrays</text>
 <rect x="243.84" y="140.5" width="210.0" height="29.5" rx="3" fill="#FFFBEB" stroke="#B45309" stroke-width="0.9"/>
 <text x="249.84" y="152.3" font-family="Arial, Helvetica, sans-serif" font-size="7.4" font-weight="700" fill="#111827">embedding.json &amp; lineage.json</text>
-<text x="249.84" y="163.0" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="500" fill="#4B5563">Embedded patches &amp; excavation lineage map</text>
+<text x="249.84" y="163.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="500" fill="#4B5563">Embedded patches &amp; excavation lineage map</text>
 <rect x="405.84000000000003" y="147.0" width="42" height="13" rx="6.5" fill="#FFFFFF" stroke="#B45309" stroke-width="0.8"/>
 <text x="426.84000000000003" y="155.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#92400E" text-anchor="middle">Optional</text>
 <line x1="348.84000000000003" y1="177.0" x2="348.84000000000003" y2="188.0" stroke="#111827" stroke-width="1.3" marker-end="url(#arr-navy)"/>
 <rect x="243.84" y="190.0" width="210.0" height="36.0" rx="3" fill="#ECFDF5" stroke="#2F855A" stroke-width="1.0"/>
 <text x="348.84000000000003" y="203.0" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="700" fill="#166534" text-anchor="middle">BundleResultReader Integrity Gate</text>
-<text x="348.84000000000003" y="215.5" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="600" fill="#1F2937" text-anchor="middle">Verifies schema version, SHA-256 hashes &amp; zero-pickle array safety</text>
-<rect x="4" y="240.0" width="457.84" height="48" rx="4" fill="#F8FAFC" stroke="#2B3E50" stroke-width="1.0"/>
-<text x="232.92" y="253.0" font-family="Arial, Helvetica, sans-serif" font-size="7.8" font-weight="700" fill="#111827" text-anchor="middle">Downstream Discontinuum Solver Adapters (Phase 6 Interface Contract)</text>
+<text x="348.84000000000003" y="215.5" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="600" fill="#1F2937" text-anchor="middle">Verifies schema version, SHA-256 hashes &amp; zero-pickle array safety</text>
+<rect x="4" y="240.0" width="457.84" height="48" fill="#F8FAFC" stroke="#2B3E50" stroke-width="1.0"/>
+<text x="232.92" y="253.0" font-family="Arial, Helvetica, sans-serif" font-size="7.8" font-weight="700" fill="#111827" text-anchor="middle">Downstream Discontinuum Solver Adapters</text>
 <rect x="12.00" y="257.5" width="143.0" height="15" rx="2.5" fill="#F3F8FE" stroke="#2B6CB0" stroke-width="0.8"/>
-<text x="83.50" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="700" fill="#1E4E8C" text-anchor="middle">O(1) Contacts (block_a ↔ block_b)</text>
+<text x="83.50" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#1E4E8C" text-anchor="middle">O(1) Contacts (block_a ↔ block_b)</text>
 <rect x="161.40" y="257.5" width="143.0" height="15" rx="2.5" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.8"/>
-<text x="232.90" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="700" fill="#991B1B" text-anchor="middle">Free-Face BCs (EXCAVATION_FREE_FACE)</text>
+<text x="232.90" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="middle">Free-Face BCs (EXCAVATION_FREE_FACE)</text>
 <rect x="310.80" y="257.5" width="143.0" height="15" rx="2.5" fill="#F0FAFA" stroke="#1B8A8A" stroke-width="0.8"/>
-<text x="382.30" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="700" fill="#0F766E" text-anchor="middle">Fracture Attrs (EmbeddedFracturePatch)</text>
+<text x="382.30" y="267.2" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#0F766E" text-anchor="middle">Fracture Attrs (EmbeddedFracturePatch)</text>
 <text x="232.92" y="282.5" font-family="Arial, Helvetica, sans-serif" font-size="6.4" font-weight="600" fill="#4B5563" text-anchor="middle">Replaces tolerance-sensitive geometric contact re-discovery at t = 0 with pre-verified, O(1)-indexed adjacency.</text>
 </svg>

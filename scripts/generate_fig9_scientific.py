@@ -62,7 +62,11 @@ SLATE = "#475569"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -226,7 +230,7 @@ def _render_fig9(data: dict) -> tuple[Path, Path]:
     if len(t_unc):
         ax_a.scatter(t_unc, t_unc, marker="x", s=34, color=CRIMSON, linewidth=1.3, zorder=6, label="Uncertain guard")
     ax_a.text(5e-6 * 1.45, 2.5e-3, "Uniform\nsnap (5 μm)", fontsize=6.0, color=SLATE, va="top", ha="left")
-    ax_a.text(1.5e-9, 1.2e-5, "Uncertain\nguard", fontsize=5.8, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
+    ax_a.text(1.5e-9, 1.2e-5, "Uncertain\nguard", fontsize=6.0, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
     ax_a.set_xlim(4e-10, 3e-1)
     ax_a.set_ylim(4e-10, 3e-1)
     ax_a.set_xticks([1e-9, 1e-7, 1e-5, 1e-3, 1e-1])
@@ -266,7 +270,7 @@ def _render_fig9(data: dict) -> tuple[Path, Path]:
     e_plot = np.maximum(e_ok, 1e-16)
     ax_b.plot(t_ok, e_plot, color=NAVY, lw=1.1, zorder=4)
     ax_b.scatter(t_ok, e_plot, s=22, color=NAVY, edgecolor="white", linewidth=0.35, zorder=5, label="Measured $|V_{min}-t|/t$")
-    ax_b.text(1.5e-9, 2e-12, "Uncertain guard", fontsize=5.8, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
+    ax_b.text(1.5e-9, 2e-12, "Uncertain guard", fontsize=6.0, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
     ax_b.set_xlim(4e-10, 3e-1)
     ax_b.set_ylim(5e-17, 1e-7)
     ax_b.set_xticks([1e-9, 1e-7, 1e-5, 1e-3, 1e-1])
@@ -364,7 +368,7 @@ def _render_fig9(data: dict) -> tuple[Path, Path]:
         ax_d.scatter(th_ok[~nonzero_mask], ea_plot[~nonzero_mask], s=24, facecolors="white", edgecolors=NAVY, linewidth=1.0, zorder=6, label="Exact (err = 0, floored)")
     if len(th_unc):
         ax_d.scatter(th_unc, [1.5e-10] * len(th_unc), marker="x", s=34, color=CRIMSON, linewidth=1.3, zorder=6)
-    ax_d.text(8.5e-6, 3e-13, "Uncertain guard", fontsize=5.8, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
+    ax_d.text(8.5e-6, 3e-13, "Uncertain guard", fontsize=6.0, color=CRIMSON, va="center", ha="center", fontweight="bold", rotation=90)
 
     ax_d.set_xlim(4e-6, 65.0)
     ax_d.set_ylim(5e-17, 1e-7)

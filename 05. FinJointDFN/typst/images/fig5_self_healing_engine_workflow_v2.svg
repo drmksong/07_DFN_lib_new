@@ -5,8 +5,8 @@
 <marker id="arr-overlay" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.0" markerHeight="5.0" orient="auto"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2B6CB0"/></marker>
 </defs>
 <rect x="0" y="0" width="465.84" height="274.00" fill="#FFFFFF"/>
-<rect x="4.00" y="4.00" width="148.00" height="214.00" rx="4" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
-<path d="M 8.00 4.00 H 148.00 Q 152.00 4.00 152.00 8.00 V 29.00 H 4.00 V 8.00 Q 4.00 4.00 8.00 4.00 Z" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="4.00" y="4.00" width="148.00" height="214.00" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="4.00" y="4.00" width="148.00" height="25.00" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
 <text x="78.00" y="15.50" font-family="Arial, Helvetica, sans-serif" font-size="8.0" font-weight="700" fill="#111827" text-anchor="middle">(a) Micro-Gap Snapping</text>
 <text x="78.00" y="25.00" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="600" fill="#1E4E8C" text-anchor="middle">OPT-IN: RECOMPUTE_SHARED_VERTEX</text>
 <rect x="12.00" y="36.00" width="132.00" height="68.00" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.8"/>
@@ -14,8 +14,8 @@
 <polygon points="32.0,88.0 74.0,58.0 74.0,88.0" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.0"/>
 <polygon points="82.0,62.0 124.0,88.0 82.0,88.0" fill="#DCF2F2" stroke="#1B8A8A" stroke-width="1.0"/>
 <circle cx="78.0" cy="60.0" r="10.5" fill="none" stroke="#DC2626" stroke-width="1.1" stroke-dasharray="2.5,1.8"/>
-<text x="107.0" y="53.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="middle">Gap Δx ≤ ε<tspan dy="1.3" font-size="5.0">snap</tspan></text>
-<text x="78.00" y="98.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#991B1B" text-anchor="middle">V - E + F ≠ 2 (open)</text>
+<text x="113.0" y="51.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#991B1B" text-anchor="middle">Gap Δx ≤ ε<tspan dy="1.3" font-size="5.0">snap</tspan></text>
+<text x="78.00" y="98.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#991B1B" text-anchor="middle">Open boundary (unpaired edge)</text>
 <line x1="78.00" y1="104.50" x2="78.00" y2="126.50" stroke="#2B6CB0" stroke-width="1.3" marker-end="url(#arr-ε-snap)"/>
 <rect x="55.00" y="108.50" width="46.0" height="12.5" rx="6" fill="#2B6CB0" stroke="#2B6CB0" stroke-width="0.9"/>
 <text x="78.00" y="116.90" font-family="Arial, Helvetica, sans-serif" font-size="6.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">ε-Snap</text>
@@ -24,10 +24,10 @@
 <polygon points="32.0,177.0 78.0,148.0 78.0,177.0" fill="#DCEAF9" stroke="#2F855A" stroke-width="1.1"/>
 <polygon points="78.0,148.0 124.0,177.0 78.0,177.0" fill="#DCF2F2" stroke="#2F855A" stroke-width="1.1"/>
 <circle cx="78.0" cy="148.0" r="2.7" fill="#2F855A"/>
-<text x="78.00" y="189.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">V - E + F = 2 (closed shell)</text>
+<text x="78.00" y="189.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">Closed shell (balanced edges)</text>
 <text x="78.00" y="209.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="600" fill="#4B5563" text-anchor="middle">Recomputes shared vertex within tolerance</text>
-<rect x="158.92" y="4.00" width="148.00" height="214.00" rx="4" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
-<path d="M 162.92 4.00 H 302.92 Q 306.92 4.00 306.92 8.00 V 29.00 H 158.92 V 8.00 Q 158.92 4.00 162.92 4.00 Z" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="158.92" y="4.00" width="148.00" height="214.00" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="158.92" y="4.00" width="148.00" height="25.00" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
 <text x="232.92" y="15.50" font-family="Arial, Helvetica, sans-serif" font-size="8.0" font-weight="700" fill="#111827" text-anchor="middle">(b) Dangling Edge Masking</text>
 <text x="232.92" y="25.00" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="600" fill="#1E4E8C" text-anchor="middle">REGULARIZATION (NON-PENETRATING)</text>
 <rect x="166.92" y="36.00" width="132.00" height="68.00" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.8"/>
@@ -35,7 +35,7 @@
 <rect x="190.92" y="52.0" width="84" height="36" rx="1.5" fill="#DCEAF9" stroke="#2B6CB0" stroke-width="1.1"/>
 <line x1="190.92" y1="70.0" x2="240.92" y2="70.0" stroke="#DC2626" stroke-width="1.7"/>
 <circle cx="240.92" cy="70.0" r="2.5" fill="#DC2626"/>
-<text x="232.92" y="98.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#991B1B" text-anchor="middle">Dangling edge (t = 0 phantom cut)</text>
+<text x="232.92" y="98.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#991B1B" text-anchor="middle">Zero-thickness phantom cut</text>
 <line x1="232.92" y1="104.50" x2="232.92" y2="126.50" stroke="#1B8A8A" stroke-width="1.3" marker-end="url(#arr-mask)"/>
 <rect x="209.92" y="108.50" width="46.0" height="12.5" rx="6" fill="#1B8A8A" stroke="#1B8A8A" stroke-width="0.9"/>
 <text x="232.92" y="116.90" font-family="Arial, Helvetica, sans-serif" font-size="6.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Mask</text>
@@ -43,11 +43,11 @@
 <text x="171.92" y="136.50" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#166534">AFTER</text>
 <rect x="190.92" y="143.0" width="84" height="36" rx="1.5" fill="#DCFCE7" stroke="#2F855A" stroke-width="1.1"/>
 <line x1="190.92" y1="161.0" x2="240.92" y2="161.0" stroke="#1B8A8A" stroke-width="1.4" stroke-dasharray="3.2,2"/>
-<text x="232.92" y="154.0" font-family="Arial, Helvetica, sans-serif" font-size="5.9" font-weight="700" fill="#0F766E" text-anchor="middle">EmbeddedFracturePatch</text>
+<text x="232.92" y="154.0" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#0F766E" text-anchor="middle">EmbeddedFracturePatch</text>
 <text x="232.92" y="189.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">Intact Rock Bridge Preserved</text>
 <text x="232.92" y="209.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="600" fill="#4B5563" text-anchor="middle">Preserves rock bridge; removes phantom cut</text>
-<rect x="313.84" y="4.00" width="148.00" height="214.00" rx="4" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
-<path d="M 317.84 4.00 H 457.84 Q 461.84 4.00 461.84 8.00 V 29.00 H 313.84 V 8.00 Q 313.84 4.00 317.84 4.00 Z" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="313.84" y="4.00" width="148.00" height="214.00" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="313.84" y="4.00" width="148.00" height="25.00" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
 <text x="387.84" y="15.50" font-family="Arial, Helvetica, sans-serif" font-size="8.0" font-weight="700" fill="#111827" text-anchor="middle">(c) Coplanar Patch Overlay</text>
 <text x="387.84" y="25.00" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="600" fill="#1E4E8C" text-anchor="middle">DEGENERACY: ALIGN_COPLANAR_BOUNDARY</text>
 <rect x="321.84" y="36.00" width="132.00" height="68.00" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.8"/>
@@ -62,11 +62,10 @@
 <rect x="321.84" y="127.00" width="132.00" height="68.00" rx="3" fill="#ECFDF5" stroke="#2F855A" stroke-width="0.8"/>
 <text x="326.84" y="136.50" font-family="Arial, Helvetica, sans-serif" font-size="6.0" font-weight="700" fill="#166534">AFTER</text>
 <polygon points="343.84,144.0 429.84,144.0 429.84,178.0 343.84,178.0" fill="#DCFCE7" stroke="#2F855A" stroke-width="1.1"/>
-<line x1="375.84" y1="144.0" x2="375.84" y2="178.0" stroke="#2F855A" stroke-width="0.7" stroke-dasharray="2,2"/>
 <text x="387.84" y="164.0" font-family="Arial, Helvetica, sans-serif" font-size="6.5" font-weight="700" fill="#166534" text-anchor="middle">Merged Unified Patch</text>
 <text x="387.84" y="189.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="700" fill="#166534" text-anchor="middle">Aligned Boundary; Zero Virtual Cuts</text>
 <text x="387.84" y="209.5" font-family="Arial, Helvetica, sans-serif" font-size="6.3" font-weight="600" fill="#4B5563" text-anchor="middle">Eliminates duplicate coplanar intersections</text>
-<rect x="4.0" y="224.0" width="457.84" height="46.0" rx="4" fill="#F8FAFC" stroke="#2B3E50" stroke-width="1.0"/>
+<rect x="4.0" y="224.0" width="457.84" height="46.0" fill="#F8FAFC" stroke="#2B3E50" stroke-width="1.0"/>
 <text x="232.92" y="237.5" font-family="Arial, Helvetica, sans-serif" font-size="8.0" font-weight="700" fill="#111827" text-anchor="middle">Zero-Snapping Input Preservation (Default) &amp; Policy-Guarded Opt-In Repair</text>
 <text x="232.92" y="251.0" font-family="Arial, Helvetica, sans-serif" font-size="6.6" font-weight="500" fill="#1F2937" text-anchor="middle">Bounded to ≤ 2 repair attempts &amp; vertex displacement ≤ ε<tspan dy="1.3" font-size="5.0">snap</tspan><tspan dy="-1.3" dx="1.6">with mandatory full re-verification;</tspan></text>
 <text x="232.92" y="262.0" font-family="Arial, Helvetica, sans-serif" font-size="6.6" font-weight="500" fill="#1F2937" text-anchor="middle">destructive bridge-closing or sliver-collapsing edits are strictly rejected.</text>

@@ -71,7 +71,11 @@ SLATE = "#475569"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -280,11 +284,11 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
         0.03, 0.62,
         f"Order/repr. invariance ({data['total_invariance_trials']} trials):\n"
         "max |ΔV| = 0.0 m³, 100% match\n(see Table 2)",
-        transform=ax_a.transAxes, ha="left", va="center", fontsize=5.2,
+        transform=ax_a.transAxes, ha="left", va="center", fontsize=6.0,
         color=TEAL, fontweight="bold", linespacing=1.22,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.10),
     )
-    ax_a.legend(loc="upper left", fontsize=5.4, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_a.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # ------------------------------------------------------------------
     # (b) Full 360 deg 3D rotation invariance (same x10^-16 scale as (a)!)
@@ -300,20 +304,20 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_b.plot(r_phi, r_e16, color=TEAL, lw=1.2, zorder=3)
     ax_b.scatter(r_phi, r_e16, s=24, color=TEAL, edgecolor="#0F172A", lw=0.45, zorder=5, label="Max rel. error (4 blocks)")
     ax_b.set_xlim(-12, 345)
-    ax_b.set_ylim(0.0, 26.5)
+    ax_b.set_ylim(0.0, 31.0)
     ax_b.set_xticks([0, 90, 180, 270, 360])
-    ax_b.set_yticks([0, 5, 10, 15, 20, 25])
+    ax_b.set_yticks([0, 5, 10, 15, 20, 25, 30])
     ax_b.set_xlabel(r"Z-rotation angle, $\varphi$ (deg)")
     ax_b.set_ylabel(r"Max rel. error ($\times 10^{-16}$)")
     ax_b.text(
-        0.97, 0.94,
+        0.98, 0.80,
         f"Range: {r_e16.min():.1f}–{r_e16.max():.1f}" + r"$\times 10^{-16}$" + "\n"
         + f"({r_eps_lo:.1f}–{r_eps_hi:.1f}" + r"$\times\varepsilon_{mach}$, 4/4 blocks)",
-        transform=ax_b.transAxes, ha="right", va="top", fontsize=5.1,
+        transform=ax_b.transAxes, ha="right", va="top", fontsize=6.0,
         color=NAVY, fontweight="bold", linespacing=1.24,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.10),
     )
-    ax_b.legend(loc="upper left", fontsize=5.2, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_b.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     # ------------------------------------------------------------------
     # (c) Large-coordinate origin shift — highlighting +1,000x recovery!
@@ -336,8 +340,8 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_c.axvline(4.5e3, color=CRIMSON, lw=0.85, ls="--", zorder=2)
     ax_c.axhline(1.0e-8, color=NAVY, lw=1.0, ls="-.", zorder=2)
     ax_c.text(
-        1.1, 4.4e-9, r"Verification tol. ($\varepsilon_{vol} = 10^{-8}$)",
-        ha="left", va="top", fontsize=4.95, fontweight="bold", color=NAVY,
+        1.1, 3.0e-9, r"Verification tol. ($\varepsilon_{vol} = 10^{-8}$)",
+        ha="left", va="top", fontsize=6.0, fontweight="bold", color=NAVY,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.06),
     )
     ax_c.annotate(
@@ -346,7 +350,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     )
     ax_c.text(
         9.2e4, 5.5e-14, "+1,000× range\nunlocked\n(~70× below tol.)",
-        ha="center", va="top", fontsize=4.9, fontweight="bold", color=TEAL, linespacing=1.18,
+        ha="center", va="top", fontsize=6.0, fontweight="bold", color=TEAL, linespacing=1.18,
     )
 
     raw_nz = raw_ok & (raw_err > 0.0)
@@ -367,7 +371,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_c.set_yticks([1e-15, 1e-12, 1e-9, 1e-6])
     ax_c.set_xlabel(r"Translation offset, $\Delta$ (m)")
     ax_c.set_ylabel("Max rel. volume error")
-    ax_c.legend(loc="upper left", fontsize=4.85, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.18, handletextpad=0.3)
+    ax_c.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.18, handletextpad=0.3)
 
     # ------------------------------------------------------------------
     # (d) Clean 1:1 parity scatter across ALL 20 blocks of T00-T06
@@ -392,7 +396,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
         xytext=(3e-5, 1.5e-6),
         ha="left",
         va="center",
-        fontsize=5.2,
+        fontsize=6.0,
         fontweight="bold",
         color=NAVY,
         arrowprops=dict(arrowstyle="->", color=NAVY, lw=0.75, shrinkA=2, shrinkB=4),
@@ -403,7 +407,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
         "7/7 cases exact counts\n"
         "(1, 1, 2, 1, 8, 4, 3 blk)\n"
         f"max |ΔV| = {max_d:.2e} m³",
-        transform=ax_d.transAxes, ha="left", va="top", fontsize=5.3,
+        transform=ax_d.transAxes, ha="left", va="top", fontsize=6.0,
         fontweight="bold", color=TEAL, linespacing=1.24,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.10),
     )
@@ -413,7 +417,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_d.set_yticks([1e-6, 1e-4, 1e-2, 1e0])
     ax_d.set_xlabel(r"BSP&Merge volume, $V_{\mathrm{BSP}}$ (m³)")
     ax_d.set_ylabel(r"BRep volume, $V_{\mathrm{BRep}}$ (m³)")
-    ax_d.legend(loc="upper left", fontsize=5.3, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
+    ax_d.legend(loc="upper left", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
 
     svg_path = IMG_DIR / "fig11_invariance_and_dual_method.svg"
     png_path = IMG_DIR / "fig11_invariance_and_dual_method.png"
@@ -427,8 +431,11 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     json_path = OUT_DIR / "fig11_scientific_data.json"
-    data = _run_experiments()
-    json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if "--render-only" in __import__("sys").argv and json_path.is_file():
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    else:
+        data = _run_experiments()
+        json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     svg_path, png_path = _render_fig11(data)
     print(f"Saved data: {json_path}")
     print(f"Saved SVG:  {svg_path} ({svg_path.stat().st_size / 1024:.1f} KB)")

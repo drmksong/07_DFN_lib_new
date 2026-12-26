@@ -73,16 +73,15 @@ def build_svg() -> str:
     p.append(f'<rect x="0" y="0" width="{W:.2f}" height="{H:.2f}" fill="#FFFFFF"/>')
 
     # =========================================================================
-    # PANEL (a): Excavation Carving, Role Tagging & Lineage (x=4, y=4, w=226, h=230)
+    # PANEL (a): Excavation Carving, Role Tagging & Lineage — sharp outer corners
     # =========================================================================
     ax, ay, aw, ah = 4.0, 4.0, 226.0, 230.0
     p.append(
-        f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="4" '
+        f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" '
         f'fill="#FFFFFF" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {ax+4} {ay} H {ax+aw-4} Q {ax+aw} {ay} {ax+aw} {ay+4} '
-        f'V {ay+22} H {ax} V {ay+4} Q {ax} {ay} {ax+4} {ay} Z" '
+        f'<rect x="{ax}" y="{ay}" width="{aw}" height="22" '
         f'fill="{PANEL_HDR_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
@@ -97,6 +96,27 @@ def build_svg() -> str:
         f'<rect x="{dx}" y="{dy}" width="{dw}" height="{dh}" fill="{BLUE_FILL}" '
         f'stroke="{NAVY}" stroke-width="1.5"/>'
     )
+    # Subtle lineage fill tints matching status strip below
+    # Top-center block (crown clipped by tunnel arch) -> modified (blue tint)
+    p.append(
+        f'<polygon points="{dx+60},{dy} {dx+128},{dy} {dx+131.5},{dy+38.5} {dx+57},{dy+40.9}" '
+        f'fill="{BLUE_TINT}" fill-opacity="0.72" stroke="none"/>'
+    )
+    # Middle-center cell (bisected into two flanking remnants by excavation) -> split (amber tint)
+    p.append(
+        f'<polygon points="{dx+57},{dy+40.9} {dx+131.5},{dy+38.5} {dx+135.4},{dy+81.6} {dx+54.2},{dy+79.8}" '
+        f'fill="{AMBER_FILL}" fill-opacity="0.95" stroke="none"/>'
+    )
+    # Left & right middle cells (untouched by excavation) -> unchanged (slate tint)
+    p.append(
+        f'<polygon points="{dx},{dy+42} {dx+57},{dy+40.9} {dx+54.2},{dy+79.8} {dx},{dy+78}" '
+        f'fill="{SLATE_FILL}" fill-opacity="0.88" stroke="none"/>'
+    )
+    p.append(
+        f'<polygon points="{dx+131.5},{dy+38.5} {dx+dw},{dy+36} {dx+dw},{dy+84} {dx+135.4},{dy+81.6}" '
+        f'fill="{SLATE_FILL}" fill-opacity="0.88" stroke="none"/>'
+    )
+
     # Joint interfaces (green thick lines dividing domain into blocks)
     joints = [
         (dx + 60, dy, dx + 52, dy + dh),
@@ -107,31 +127,48 @@ def build_svg() -> str:
     for x1, y1, x2, y2 in joints:
         p.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{GREEN_STROKE}" stroke-width="1.6"/>')
 
+    # Re-stroke domain exterior border cleanly on top of fills
+    p.append(
+        f'<rect x="{dx}" y="{dy}" width="{dw}" height="{dh}" fill="none" '
+        f'stroke="{NAVY}" stroke-width="1.5"/>'
+    )
+
     # EmbeddedFracturePatch (dashed teal inside top-left block)
     p.append(
         f'<line x1="{dx+12}" y1="{dy+22}" x2="{dx+42}" y2="{dy+14}" '
         f'stroke="{TEAL_STROKE}" stroke-width="1.5" stroke-dasharray="3,2"/>'
     )
 
-    # Horseshoe tunnel excavation void carved in center (cx=117, bottom y=118)
-    tx, ty = 117.0, 116.0
+    # Horseshoe tunnel excavation void carved in center (cx=117, bottom y=116)
+    tx, ty = 117.0, 114.0
     p.append(
-        f'<path d="M {tx-24} {ty} L {tx-24} {ty-26} A 24 24 0 0 1 {tx+24} {ty-26} L {tx+24} {ty} Z" '
+        f'<path d="M {tx-22} {ty} L {tx-22} {ty-24} A 22 22 0 0 1 {tx+22} {ty-24} L {tx+22} {ty} Z" '
         f'fill="#FFFFFF" stroke="{RED_STROKE}" stroke-width="2.0"/>'
     )
     p.append(
-        f'<text x="{tx}" y="{ty-22}" font-family="{FONT}" font-size="6.7" font-weight="700" fill="{RED_DARK}" text-anchor="middle">'
+        f'<text x="{tx}" y="{ty-24}" font-family="{FONT}" font-size="6.4" font-weight="700" fill="{RED_DARK}" text-anchor="middle">'
         f'Excavation</text>'
     )
     p.append(
-        f'<text x="{tx}" y="{ty-13}" font-family="{FONT}" font-size="6.7" font-weight="700" fill="{RED_DARK}" text-anchor="middle">'
+        f'<text x="{tx}" y="{ty-15.5}" font-family="{FONT}" font-size="6.4" font-weight="700" fill="{RED_DARK}" text-anchor="middle">'
         f'Void</text>'
     )
+    p.append(
+        f'<text x="{tx}" y="{ty-6.5}" font-family="{FONT}" font-size="6.0" font-weight="700" fill="{RED_STROKE}" text-anchor="middle">'
+        f'(removed)</text>'
+    )
 
-    # Block labels
-    p.append(f'<text x="{dx+28}" y="{dy+63}" font-family="{FONT}" font-size="6.7" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">Block #12</text>')
-    p.append(f'<text x="{dx+94}" y="{dy+22}" font-family="{FONT}" font-size="6.7" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">Block #13</text>')
-    p.append(f'<text x="{dx+162}" y="{dy+64}" font-family="{FONT}" font-size="6.7" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">Block #14</text>')
+    # Lineage labels directly on domain blocks (matching status strip below)
+    p.append(f'<text x="{dx+28}" y="{dy+62.5}" font-family="{FONT}" font-size="6.2" font-weight="700" fill="{BODY}" text-anchor="middle">unchanged</text>')
+    p.append(f'<text x="{dx+94}" y="{dy+21}" font-family="{FONT}" font-size="6.2" font-weight="700" fill="{BLUE_DARK}" text-anchor="middle">modified</text>')
+    p.append(f'<text x="{dx+162}" y="{dy+63.5}" font-family="{FONT}" font-size="6.2" font-weight="700" fill="{BODY}" text-anchor="middle">unchanged</text>')
+
+    # Callout pointing to the two amber flanking pieces created by splitting the center block
+    p.append(f'<text x="{tx}" y="{dy+98.5}" font-family="{FONT}" font-size="6.1" font-weight="700" fill="{AMBER_DARK}" text-anchor="middle">split</text>')
+    p.append(f'<path d="M {tx-10},{dy+96.5} Q {tx-29},{dy+96.5} {tx-30},{dy+66}" fill="none" stroke="{AMBER_STROKE}" stroke-width="0.9"/>')
+    p.append(f'<path d="M {tx+10},{dy+96.5} Q {tx+29},{dy+96.5} {tx+30},{dy+66}" fill="none" stroke="{AMBER_STROKE}" stroke-width="0.9"/>')
+    p.append(f'<circle cx="{tx-30}" cy="{dy+66}" r="1.5" fill="{AMBER_STROKE}"/>')
+    p.append(f'<circle cx="{tx+30}" cy="{dy+66}" r="1.5" fill="{AMBER_STROKE}"/>')
 
     # 2x2 Legend box (y=148..184)
     lx, ly, lw, lh = 12.0, 148.0, 210.0, 36.0
@@ -164,21 +201,20 @@ def build_svg() -> str:
         px_cur += pw + 8.0
 
     # =========================================================================
-    # PANEL (b): Solver-Neutral Bundle (x=235.84, y=4, w=226, h=230)
+    # PANEL (b): Solver-Neutral Bundle — sharp outer corners
     # =========================================================================
     bx, by, bw, bh = 235.84, 4.0, 226.0, 230.0
     p.append(
-        f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="4" '
+        f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" '
         f'fill="#FFFFFF" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<path d="M {bx+4} {by} H {bx+bw-4} Q {bx+bw} {by} {bx+bw} {by+4} '
-        f'V {by+22} H {bx} V {by+4} Q {bx} {by} {bx+4} {by} Z" '
+        f'<rect x="{bx}" y="{by}" width="{bw}" height="22" '
         f'fill="{PANEL_HDR_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
-        f'<text x="{bx+8}" y="{by+14.5}" font-family="{FONT}" font-size="7.8" font-weight="700" fill="{NAVY}">'
-        f'(b) Solver-Neutral Bundle (p4.v1 JSON+NPZ)</text>'
+        f'<text x="{bx+8}" y="{by+14.5}" font-family="{FONT}" font-size="7.3" font-weight="700" fill="{NAVY}">'
+        f'(b) Solver-Neutral Bundle (JSON+NPZ, schema p4.v1)</text>'
     )
 
     cards = [
@@ -198,7 +234,7 @@ def build_svg() -> str:
             f'{fname}</text>'
         )
         p.append(
-            f'<text x="{bx+14}" y="{cy+22.5}" font-family="{FONT}" font-size="5.9" font-weight="500" fill="{MUTED}">'
+            f'<text x="{bx+14}" y="{cy+22.5}" font-family="{FONT}" font-size="6.0" font-weight="500" fill="{MUTED}">'
             f'{desc}</text>'
         )
         # Right-aligned pill tag
@@ -228,21 +264,21 @@ def build_svg() -> str:
         f'BundleResultReader Integrity Gate</text>'
     )
     p.append(
-        f'<text x="{bx+bw/2}" y="{gy+25.5}" font-family="{FONT}" font-size="5.9" font-weight="600" fill="{BODY}" text-anchor="middle">'
+        f'<text x="{bx+bw/2}" y="{gy+25.5}" font-family="{FONT}" font-size="6.0" font-weight="600" fill="{BODY}" text-anchor="middle">'
         f'Verifies schema version, SHA-256 hashes &amp; zero-pickle array safety</text>'
     )
 
     # =========================================================================
-    # BOTTOM FULL-WIDTH BAR (y=240, h=48)
+    # BOTTOM FULL-WIDTH BAR (y=240, h=48) — sharp outer corners
     # =========================================================================
     fby = 240.0
     p.append(
-        f'<rect x="4" y="{fby}" width="{W-8:.2f}" height="48" rx="4" '
+        f'<rect x="4" y="{fby}" width="{W-8:.2f}" height="48" '
         f'fill="{FOOTER_FILL}" stroke="{FRAME_STROKE}" stroke-width="1.0"/>'
     )
     p.append(
         f'<text x="{W/2:.2f}" y="{fby+13}" font-family="{FONT}" font-size="7.8" font-weight="700" fill="{NAVY}" text-anchor="middle">'
-        f'Downstream Discontinuum Solver Adapters (Phase 6 Interface Contract)</text>'
+        f'Downstream Discontinuum Solver Adapters</text>'
     )
 
     chips = [
@@ -260,7 +296,7 @@ def build_svg() -> str:
             f'fill="{cfill}" stroke="{cstroke}" stroke-width="0.8"/>'
         )
         p.append(
-            f'<text x="{cx+cw/2:.2f}" y="{fby+27.2}" font-family="{FONT}" font-size="5.9" font-weight="700" '
+            f'<text x="{cx+cw/2:.2f}" y="{fby+27.2}" font-family="{FONT}" font-size="6.0" font-weight="700" '
             f'fill="{ccol}" text-anchor="middle">{label}</text>'
         )
 

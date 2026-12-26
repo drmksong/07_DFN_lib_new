@@ -55,7 +55,11 @@ CRIMSON = "#B91C1C"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -340,11 +344,11 @@ def _render_fig13(data: dict, tunnel_png: Path) -> tuple[Path, Path]:
         ax_a.bar([1.0], [val], bottom=[yb], width=bw, color=col, edgecolor=ec, lw=0.72, zorder=3)
         if hatched:
             _add_vector_hatch_rect(ax_a, 1.0 - bw / 2.0, yb, bw, val, color=CRIMSON, lw=0.58, alpha=0.72, spacing_in=0.056, zorder=4)
-            ax_a.text(1.0, yb + 0.5 * val, f"{lbl}\n{val:,.1f} m³", ha="center", va="center", fontsize=5.0,
+            ax_a.text(1.0, yb + 0.5 * val, f"{lbl}\n{val:,.1f} m³", ha="center", va="center", fontsize=6.0,
                       fontweight="bold", color=tcol, zorder=6, linespacing=1.14,
                       bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=0.10))
         elif val >= 1500.0:
-            ax_a.text(1.0, yb + 0.5 * val, f"{lbl}\n{val:,.1f} m³", ha="center", va="center", fontsize=5.4,
+            ax_a.text(1.0, yb + 0.5 * val, f"{lbl}\n{val:,.1f} m³", ha="center", va="center", fontsize=6.0,
                       fontweight="bold", color=tcol, zorder=5, linespacing=1.18)
         yb += val
     y_split = lv["unchanged_m3"] + lv["modified_m3"] + 0.5 * lv["split_m3"]
@@ -354,14 +358,14 @@ def _render_fig13(data: dict, tunnel_png: Path) -> tuple[Path, Path]:
         xytext=(0.50, y_split - 820),
         ha="center",
         va="center",
-        fontsize=4.9,
+        fontsize=6.0,
         fontweight="bold",
         color="#92400E",
         arrowprops=dict(arrowstyle="->", color="#92400E", lw=0.65, shrinkA=1, shrinkB=2),
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=0.08),
         zorder=7,
     )
-    ax_a.text(0.5, 8450, "Volume residual = 0.00 m³", ha="center", va="bottom", fontsize=5.9, fontweight="bold", color=TEAL)
+    ax_a.text(0.5, 8450, "Volume residual = 0.00 m³", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL)
     ax_a.set_xlim(-0.52, 1.52)
     ax_a.set_ylim(0, 9350)
     ax_a.set_xticks([0.0, 1.0])
@@ -383,14 +387,14 @@ def _render_fig13(data: dict, tunnel_png: Path) -> tuple[Path, Path]:
         sp.set_linewidth(0.75)
     ax_b.text(
         0.03, 0.96, "Red: excavation free face\nTeal: internal oblique joints",
-        transform=ax_b.transAxes, ha="left", va="top", fontsize=5.2, color="#0F172A",
+        transform=ax_b.transAxes, ha="left", va="top", fontsize=6.0, color="#0F172A",
         linespacing=1.18, bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.10),
     )
     oc = data["concave_occt_t05"]
     ax_b.text(
         0.5, -0.09,
         f"V = {oc['actual_remaining_m3']:.5f} m³ (|ΔV| = {oc['abs_err_m3']:.1e} m³) · {oc['n_blocks']} watertight blocks",
-        transform=ax_b.transAxes, ha="center", va="top", fontsize=5.5, fontweight="bold", color=TEAL,
+        transform=ax_b.transAxes, ha="center", va="top", fontsize=6.0, fontweight="bold", color=TEAL,
     )
 
     svg_path = IMG_DIR / "fig13_excavation_lineage_and_bundle.svg"
@@ -404,11 +408,14 @@ def _render_fig13(data: dict, tunnel_png: Path) -> tuple[Path, Path]:
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    data, geom = _collect_data()
     json_path = OUT_DIR / "fig13_scientific_data.json"
-    json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     tunnel_png = OUT_DIR / "t05_concave_tunnel_3d.png"
-    _render_concave_t05_pyvista(geom, tunnel_png)
+    if "--render-only" in __import__("sys").argv and json_path.is_file() and tunnel_png.is_file():
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    else:
+        data, geom = _collect_data()
+        json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _render_concave_t05_pyvista(geom, tunnel_png)
     svg_path, png_path = _render_fig13(data, tunnel_png)
     print(f"Saved data: {json_path}")
     print(f"Saved SVG:  {svg_path} ({svg_path.stat().st_size / 1024:.1f} KB)")

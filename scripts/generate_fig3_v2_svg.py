@@ -264,8 +264,9 @@ def draw_panel_a(add) -> None:
     for vx, vy in poly3d_2d:
         add(f'    <circle cx="{vx:.2f}" cy="{vy:.2f}" r="1.2" fill="{RED}"/>')
 
-    # Centroid marker (generic planar polygon; UED-specific axes removed)
-    add(f'    <circle cx="{cx_e}" cy="{cy_e}" r="2.0" fill="{RED_DARK}"/>')
+    # Origin marker (same size as boundary vertices)
+    add(f'    <circle cx="{cx_e}" cy="{cy_e}" r="1.2" fill="{RED_DARK}"/>')
+    add(f'    <text x="{cx_e + 3.2:.2f}" y="{cy_e + 1.8:.2f}" font-size="6.0" fill="{RED_DARK}">origin</text>')
 
     # Callout for planar finite fracture
     add(f'    <path d="M 79,233 Q 73,216 69,197" fill="none" stroke="{RED_MID}" stroke-width="0.75" marker-end="url(#arr_red)"/>')
@@ -339,8 +340,8 @@ def draw_panel_a(add) -> None:
     if len(int_pts) >= 4:
         p_right = max(int_pts, key=lambda p: p[0])
         add(f'    <path d="M 211,175 Q 209,165 {p_right[0]+3.2:.1f},{p_right[1]+1.5:.1f}" fill="none" stroke="{TRACE_TEAL}" stroke-width="0.7" marker-end="url(#arr_teal)"/>')
-        add(f'    <text x="211" y="182.8" text-anchor="middle" font-size="5.55" fill="{NAVY}">2D Intersect.</text>')
-        add(f'    <text x="211" y="189.6" text-anchor="middle" font-size="5.55" fill="{NAVY}">Vertices</text>')
+        add(f'    <text x="211" y="182.8" text-anchor="middle" font-size="6.0" fill="{NAVY}">2D Intersect.</text>')
+        add(f'    <text x="211" y="190.0" text-anchor="middle" font-size="6.0" fill="{NAVY}">Vertices</text>')
 
     add(f'    <path d="M 159,230 Q 163,200 167,174" fill="none" stroke="{RED_MID}" stroke-width="0.75" marker-end="url(#arr_red)"/>')
     add(f'    <text x="159" y="244" text-anchor="middle" font-size="6.5" font-weight="bold" fill="{NAVY}">Clipped Intersection</text>')
@@ -348,8 +349,8 @@ def draw_panel_a(add) -> None:
 
     # Subtle bottom explanatory note inside Panel (a) matching balance of Panel (b)
     add(f'    <rect x="11" y="264" width="214" height="22" rx="3.5" fill="{FOOTER_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.75"/>')
-    add(f'    <text x="118" y="273.3" text-anchor="middle" font-size="5.95" fill="{BODY}"><tspan font-weight="bold" fill="{NAVY}">Exact 2D Clipping:</tspan> Planar polygon input projected to local (u, v)</text>')
-    add(f'    <text x="118" y="281.8" text-anchor="middle" font-size="5.95" fill="{BODY}">to minimize 3D floating-point drift before face tracing.</text>')
+    add(f'    <text x="118" y="273.3" text-anchor="middle" font-size="6.0" fill="{BODY}"><tspan font-weight="bold" fill="{NAVY}">Exact 2D Clipping:</tspan> Planar polygon input projected to local (u, v)</text>')
+    add(f'    <text x="118" y="281.8" text-anchor="middle" font-size="6.0" fill="{BODY}">to minimize 3D floating-point drift before face tracing.</text>')
     add('  </g>')
 
 
@@ -390,15 +391,15 @@ def draw_panel_b(add) -> None:
     add(f'      <line x1="270" y1="134.2" x2="327" y2="134.2" stroke="{RED_MID}" stroke-width="1.2" marker-end="url(#arr_red)"/>')
     add(f'      <circle cx="270" cy="134.2" r="2.2" fill="{RED}" stroke="{RED_DARK}" stroke-width="0.4"/>')
     add(f'      <circle cx="327" cy="134.2" r="2.2" fill="{RED}" stroke="{RED_DARK}" stroke-width="0.4"/>')
-    add(f'      <text x="261.5" y="136.3" font-size="5.6" fill="{BODY}">v<tspan dy="1.1" font-size="4.2">i</tspan><tspan dy="-1.1"></tspan></text>')
-    add(f'      <text x="332" y="136.3" font-size="5.6" fill="{BODY}">v<tspan dy="1.1" font-size="4.2">j</tspan><tspan dy="-1.1"></tspan></text>')
+    add(f'      <text x="260.0" y="136.3" font-size="6.0" fill="{BODY}">v<tspan dy="1.1" font-size="4.4">i</tspan><tspan dy="-1.1"></tspan></text>')
+    add(f'      <text x="331.5" y="136.3" font-size="6.0" fill="{BODY}">v<tspan dy="1.1" font-size="4.4">j</tspan><tspan dy="-1.1"></tspan></text>')
 
     add(f'      <rect x="354" y="117.5" width="95" height="24.5" rx="3.5" fill="{SUB_FILL}" stroke="{SUB_STROKE}" stroke-width="0.7"/>')
     add(f'      <text x="401.5" y="126.2" text-anchor="middle" font-size="6.4" fill="{NAVY}">Opposite Pair (e<tspan dy="1.2" font-size="4.6">ij</tspan><tspan dy="-1.2">, e</tspan><tspan dy="1.2" font-size="4.6">ji</tspan><tspan dy="-1.2">)</tspan></text>')
     add(f'      <line x1="368" y1="132.2" x2="432" y2="132.2" stroke="{RED_MID}" stroke-width="1.15" marker-end="url(#arr_red)"/>')
     add(f'      <line x1="432" y1="137.0" x2="368" y2="137.0" stroke="{FRAME_STROKE}" stroke-width="1.15" marker-end="url(#arr_blk)"/>')
-    add(f'      <text x="360" y="134.0" font-size="5.4" fill="{RED_DARK}">e<tspan dy="1.0" font-size="4.0">ij</tspan><tspan dy="-1.0"></tspan></text>')
-    add(f'      <text x="435" y="138.8" font-size="5.4" fill="{NAVY}">e<tspan dy="1.0" font-size="4.0">ji</tspan><tspan dy="-1.0"></tspan></text>')
+    add(f'      <text x="358.8" y="134.0" font-size="6.0" fill="{RED_DARK}">e<tspan dy="1.0" font-size="4.4">ij</tspan><tspan dy="-1.0"></tspan></text>')
+    add(f'      <text x="434.5" y="138.8" font-size="6.0" fill="{NAVY}">e<tspan dy="1.0" font-size="4.4">ji</tspan><tspan dy="-1.0"></tspan></text>')
     add('    </g>')
 
     # Split downward arrows to Tier 3 & Tier 4
@@ -434,51 +435,94 @@ def draw_panel_b(add) -> None:
     add(f'      <text x="296" y="220.2" text-anchor="middle" font-size="6.1" fill="{RED_DARK}">Planar Patch F<tspan dy="1.1" font-size="4.4">i</tspan><tspan dy="-1.1"></tspan></text>')
     add('    </g>')
 
-    # --- Tier 4: Multi-Shell Polyhedral Blocks (B) — Crimson-Coral 3D Block ---
+    # --- Tier 4: Multi-Shell Polyhedral Blocks (B) — Regular Dodecahedron + Cavity ---
     add('    <g id="tier4_blocks">')
     add(f'      <rect x="353" y="159" width="102" height="99" rx="5" fill="{STAGE_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.9"/>')
     add(f'      <text x="404" y="169.5" text-anchor="middle" font-size="7.1" font-weight="bold" fill="{NAVY}">4. Shells &amp; Blocks (B)</text>')
     add(f'      <rect x="358" y="174" width="92" height="79" rx="3.5" fill="{SUB_FILL}" stroke="{SUB_STROKE}" stroke-width="0.7"/>')
 
-    cam = make_camera(az_deg=48.0, el_deg=26.0)
-    light = normalize(np.array([-0.25, 0.55, 0.80]))
+    # Upright regular dodecahedron matching original Fig. 3 viewing angle
+    # (top & bottom pentagonal caps normal to +-Z; one front pentagon facing +Y)
+    cam = make_camera(az_deg=86.5, el_deg=17.5)
+    light = normalize(np.array([-0.38, 0.55, 0.74]))
     view = cam[2]
-    bcx, bcy, bsc = 404.0, 202.0, 27.5
+    bcx, bcy, bsc = 404.0, 204.2, 26.8
 
-    outer_faces = make_convex_polyhedron(chamfered_block_halfspaces(half=0.72, ch=1.06))
-    inner_faces = make_convex_polyhedron(chamfered_block_halfspaces(half=0.28, ch=0.42))
+    ang_z = math.acos(1.0 / math.sqrt(5.0))
+    dodec_hs = [
+        (np.array([0.0, 0.0, 1.0]), 0.78),
+        (np.array([0.0, 0.0, -1.0]), 0.78),
+    ]
+    for k in range(5):
+        phi = math.pi / 2.0 + k * (2.0 * math.pi / 5.0)
+        dodec_hs.append((np.array([math.sin(ang_z) * math.cos(phi), math.sin(ang_z) * math.sin(phi), math.cos(ang_z)]), 0.78))
+    for k in range(5):
+        phi = math.pi / 2.0 + math.pi / 5.0 + k * (2.0 * math.pi / 5.0)
+        dodec_hs.append((np.array([math.sin(ang_z) * math.cos(phi), math.sin(ang_z) * math.sin(phi), -math.cos(ang_z)]), 0.78))
+    outer_faces = make_convex_polyhedron(dodec_hs)
 
-    # Draw outer shell translucent crimson-coral + subtle vector hatch on brightest faces
+    # Enclosed different polyhedral cavity (rotated regular tetrahedron)
+    ry_ang = math.radians(16.0)
+    rz_ang = math.radians(22.0)
+    Ry = np.array([[math.cos(ry_ang), 0.0, math.sin(ry_ang)], [0.0, 1.0, 0.0], [-math.sin(ry_ang), 0.0, math.cos(ry_ang)]])
+    Rz = np.array([[math.cos(rz_ang), -math.sin(rz_ang), 0.0], [math.sin(rz_ang), math.cos(rz_ang), 0.0], [0.0, 0.0, 1.0]])
+    R_cav = Rz @ Ry
+    tet_hs = [
+        (R_cav @ normalize(np.array([1.0, 1.0, 1.0])), 0.22),
+        (R_cav @ normalize(np.array([1.0, -1.0, -1.0])), 0.22),
+        (R_cav @ normalize(np.array([-1.0, 1.0, -1.0])), 0.22),
+        (R_cav @ normalize(np.array([-1.0, -1.0, 1.0])), 0.22),
+    ]
+    inner_faces = make_convex_polyhedron(tet_hs)
+
+    # Separate front/back faces of outer dodecahedron
+    back_edges = set()
     of_proj = []
     for poly, n in outer_faces:
+        pr = [project_pt(p, cam, bcx, bcy, bsc) for p in poly]
         if float(np.dot(n, view)) > 0.0:
-            pr = [project_pt(p, cam, bcx, bcy, bsc) for p in poly]
             of_proj.append((sum(p[2] for p in pr) / len(pr), pr, n))
+        else:
+            for k in range(len(pr)):
+                a, b = pr[k], pr[(k + 1) % len(pr)]
+                key = tuple(sorted(((round(a[0], 1), round(a[1], 1)), (round(b[0], 1), round(b[1], 1)))))
+                back_edges.add(key)
     of_proj.sort(key=lambda it: it[0])
 
-    # Render back of inner cavity dashed first
-    for poly, n in inner_faces:
-        pr = [project_pt(p, cam, bcx, bcy, bsc) for p in poly]
-        p2 = [(x, y) for x, y, _ in pr]
-        add(f'      <polygon points="{pts_str(p2)}" fill="{CORAL_DEEP}" fill-opacity="0.24" stroke="{RED_DARK}" stroke-width="0.55" stroke-dasharray="1.8,1.5"/>')
+    # Keep outer back edges very faint so the dashed inner cavity reads unambiguously
+    for (x1, y1), (x2, y2) in sorted(back_edges):
+        add(f'      <line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{RED_MID}" stroke-width="0.34" stroke-dasharray="1.4,1.6" opacity="0.20"/>')
 
+    # Outer translucent dodecahedron faces
     for _, pr, n in of_proj:
         p2 = [(x, y) for x, y, _ in pr]
         col = shade_coral(n, light)
-        add(f'      <polygon points="{pts_str(p2)}" fill="{col}" fill-opacity="0.68" stroke="{RED_DARK}" stroke-width="0.65" stroke-linejoin="round"/>')
+        add(f'      <polygon points="{pts_str(p2)}" fill="{col}" fill-opacity="0.56" stroke="none"/>')
+
+    # Dashed inner tetrahedron cavity
+    for poly, n in inner_faces:
+        pr = [project_pt(p, cam, bcx, bcy, bsc) for p in poly]
+        p2 = [(x, y) for x, y, _ in pr]
+        is_f = float(np.dot(n, view)) > 0.0
+        add(f'      <polygon points="{pts_str(p2)}" fill="{CORAL_DEEP}" fill-opacity="{0.46 if is_f else 0.18}" stroke="{RED_DARK}" stroke-width="{0.76 if is_f else 0.50}" stroke-dasharray="1.9,1.3" stroke-linejoin="round"/>')
+
+    # Subtle vector hatch + crisp front wireframe edges of outer dodecahedron
+    for _, pr, n in of_proj:
+        p2 = [(x, y) for x, y, _ in pr]
         if float(np.dot(n, light)) > 0.25:
             for x0, y0, x1, y1 in polygon_hatch_lines(p2, spacing=3.8, angle_deg=-42.0):
-                add(f'      <line x1="{x0:.2f}" y1="{y0:.2f}" x2="{x1:.2f}" y2="{y1:.2f}" stroke="{RED_DARK}" stroke-width="0.28" opacity="0.28"/>')
+                add(f'      <line x1="{x0:.2f}" y1="{y0:.2f}" x2="{x1:.2f}" y2="{y1:.2f}" stroke="{RED_DARK}" stroke-width="0.25" opacity="0.22"/>')
+        add(f'      <polygon points="{pts_str(p2)}" fill="none" stroke="{RED_DARK}" stroke-width="0.65" stroke-linejoin="round"/>')
 
-    # Label below 3D block inside card (unobstructed!)
+    # Label below 3D dodecahedron inside card (unobstructed!)
     add(f'      <text x="404" y="241.0" text-anchor="middle" font-size="6.1" font-weight="bold" fill="{RED_DARK}">Multi-Shell Block B<tspan dy="1.1" font-size="4.4">i</tspan><tspan dy="-1.1"></tspan></text>')
-    add(f'      <text x="404" y="249.0" text-anchor="middle" font-size="5.65" fill="{BODY}">(Outer + Dashed Cavity)</text>')
+    add(f'      <text x="404" y="249.0" text-anchor="middle" font-size="6.0" fill="{BODY}">(Outer + Dashed Cavity)</text>')
     add('    </g>')
 
     # Bottom footer bar inside Panel (b) (NO watermark!)
     add(f'    <rect x="245" y="264" width="210" height="22" rx="3.5" fill="{FOOTER_FILL}" stroke="{STAGE_STROKE}" stroke-width="0.75"/>')
-    add(f'    <text x="350" y="273.3" text-anchor="middle" font-size="5.95" fill="{BODY}"><tspan font-weight="bold" fill="{NAVY}">Hierarchy Flow:</tspan> Vertices (V) → Opposite Directed Edges (E)</text>')
-    add(f'    <text x="350" y="281.8" text-anchor="middle" font-size="5.95" fill="{BODY}">→ Closed CCW Faces (F) → Multi-Shell Blocks (B).</text>')
+    add(f'    <text x="350" y="273.3" text-anchor="middle" font-size="6.0" fill="{BODY}"><tspan font-weight="bold" fill="{NAVY}">Hierarchy Flow:</tspan> Vertices (V) → Opposite Directed Edges (E)</text>')
+    add(f'    <text x="350" y="281.8" text-anchor="middle" font-size="6.0" fill="{BODY}">→ Closed CCW Faces (F) → Multi-Shell Blocks (B).</text>')
     add('  </g>')
 
 

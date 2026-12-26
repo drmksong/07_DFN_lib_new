@@ -69,7 +69,11 @@ SLATE = "#475569"
 plt.rcParams.update(
     {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "DejaVu Sans"],
+        "font.sans-serif": ["Arial", "Helvetica"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Arial",
+        "mathtext.it": "Arial:italic",
+        "mathtext.bf": "Arial:bold",
         "mathtext.default": "regular",
         "font.size": 8.0,
         "axes.labelsize": 8.0,
@@ -278,24 +282,38 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     ax_a.scatter([0.0, 1.0], [0.0, 1.0], [0.0, 1.0], color=CRIMSON, s=14, depthshade=False, zorder=22)
     s_en, s_ex = 0.25, 5.0 / 12.0
     ax_a.scatter([s_en, s_ex], [s_en, s_ex], [s_en, s_ex], facecolors="white", edgecolors=CRIMSON, linewidths=1.25, s=22, depthshade=False, zorder=30)
-    ax_a.text2D(0.11, 0.89, "Host\n(47/48 m³)", transform=ax_a.transAxes, fontsize=5.5, color=NAVY, fontweight="bold", ha="center", va="center", linespacing=1.12)
-    ax_a.text2D(0.51, 0.79, "diag. (s, s, s)", transform=ax_a.transAxes, fontsize=5.5, color=CRIMSON, fontweight="bold", ha="left", va="center",
+    ax_a.text2D(0.11, 0.89, "Host\n(47/48 m³)", transform=ax_a.transAxes, fontsize=6.0, color=NAVY, fontweight="bold", ha="center", va="center", linespacing=1.12)
+    ax_a.text2D(0.51, 0.79, "diag. (s, s, s)", transform=ax_a.transAxes, fontsize=6.0, color=CRIMSON, fontweight="bold", ha="left", va="center",
                 bbox=dict(facecolor="white", edgecolor="none", alpha=0.80, pad=0.06))
-    ax_a.text2D(0.34, 0.23, "Inner\n(1/48 m³)", transform=ax_a.transAxes, fontsize=5.3, color=TEAL, fontweight="bold", ha="center", va="center", linespacing=1.12)
-    ax_a.text2D(0.075, 0.45, "s=0.25", transform=ax_a.transAxes, fontsize=5.3, color=CRIMSON, ha="right", va="center")
-    ax_a.text2D(0.60, 0.41, "s=0.42", transform=ax_a.transAxes, fontsize=5.3, color=CRIMSON, ha="left", va="center")
+    ax_a.text2D(0.34, 0.23, "Inner\n(1/48 m³)", transform=ax_a.transAxes, fontsize=6.0, color=TEAL, fontweight="bold", ha="center", va="center", linespacing=1.12)
+    ax_a.text2D(0.075, 0.45, "s=0.25", transform=ax_a.transAxes, fontsize=6.0, color=CRIMSON, ha="right", va="center")
+    ax_a.text2D(0.60, 0.41, "s=0.42", transform=ax_a.transAxes, fontsize=6.0, color=CRIMSON, ha="left", va="center")
     ax_a.set_xlim(0, 1)
     ax_a.set_ylim(0, 1)
     ax_a.set_zlim(0, 1)
     ax_a.set_box_aspect((1, 1, 1))
     ax_a.view_init(elev=22, azim=-48)
-    ax_a.set_xticks([0, 1])
-    ax_a.set_yticks([0, 1])
-    ax_a.set_zticks([0, 1])
-    ax_a.tick_params(labelsize=6.6, pad=0)
-    ax_a.set_xlabel("x (m)", fontsize=7.0, labelpad=-4)
-    ax_a.set_ylabel("y (m)", fontsize=7.0, labelpad=-4)
-    ax_a.set_zlabel("z (m)", fontsize=7.0, labelpad=-4)
+    ax_a.set_xticks([0.0, 0.5, 1.0])
+    ax_a.set_yticks([0.0, 0.5, 1.0])
+    ax_a.set_zticks([0.0, 0.5, 1.0])
+    ax_a.set_xticklabels(["0", "0.5", "1"])
+    ax_a.set_yticklabels(["0", "0.5", "1"])
+    ax_a.set_zticklabels(["0", "0.5", "1"])
+    ax_a.tick_params(axis="x", labelsize=6.2, pad=-2, colors="#334155")
+    ax_a.tick_params(axis="y", labelsize=6.2, pad=-2, colors="#334155")
+    ax_a.tick_params(axis="z", labelsize=6.2, pad=-1, colors="#334155")
+    ax_a.set_xlabel("x (m)", fontsize=6.8, labelpad=-6, color="#0F172A")
+    ax_a.set_ylabel("y (m)", fontsize=6.8, labelpad=-6, color="#0F172A")
+    ax_a.set_zlabel("z (m)", fontsize=6.8, labelpad=-5, color="#0F172A")
+    for ax_line in (ax_a.xaxis.line, ax_a.yaxis.line, ax_a.zaxis.line):
+        ax_line.set_color("#334155")
+        ax_line.set_linewidth(0.85)
+    ax_a.xaxis._axinfo["grid"]["color"] = (0.75, 0.80, 0.86, 0.45)
+    ax_a.yaxis._axinfo["grid"]["color"] = (0.75, 0.80, 0.86, 0.45)
+    ax_a.zaxis._axinfo["grid"]["color"] = (0.75, 0.80, 0.86, 0.45)
+    ax_a.xaxis._axinfo["tick"]["color"] = (0.20, 0.25, 0.33, 1.0)
+    ax_a.yaxis._axinfo["tick"]["color"] = (0.20, 0.25, 0.33, 1.0)
+    ax_a.zaxis._axinfo["tick"]["color"] = (0.20, 0.25, 0.33, 1.0)
     ax_a.xaxis.pane.fill = False
     ax_a.yaxis.pane.fill = False
     ax_a.zaxis.pane.fill = False
@@ -328,8 +346,8 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     ax_b1.set_ylim(-1.35, 1.82)
     ax_b1.set_ylabel("Host\n(47/48 m³)", fontsize=6.5, color=NAVY, labelpad=4)
     ax_b1.tick_params(axis="x", labelbottom=False)
-    ax_b1.text((0.25 + 5.0 / 12.0) / 2.0, 1.44, "Cavity\n[0.25, 0.42]", ha="center", va="center", fontsize=5.0, color=CRIMSON, fontweight="bold")
-    ax_b1.text(0.98, 1.44, "+1: in  ·  0: bnd  ·  −1: out", ha="right", va="center", fontsize=5.4, color=SLATE)
+    ax_b1.text((0.25 + 5.0 / 12.0) / 2.0, 1.44, "Cavity\n[0.25, 0.42]", ha="center", va="center", fontsize=6.0, color=CRIMSON, fontweight="bold")
+    ax_b1.text(0.98, 1.44, "+1: in  ·  0: bnd  ·  −1: out", ha="right", va="center", fontsize=6.0, color=SLATE)
 
     ax_b2.step(s, inn, where="mid", color=TEAL, lw=1.18, ls="-", zorder=4)
     ax_b2.set_ylim(-1.35, 1.56)
@@ -338,7 +356,7 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     ax_b2.set_xticklabels(["0.0", "0.25", "0.42", "0.70", "1.0"], fontsize=6.8)
     ax_b2.set_xlabel("Diagonal coordinate, $s$ (m)")
     ax_b2.text(0.98, 0.90, "0 overlap, 0 gap\n(101 pts, Δs = 0.01 m)", transform=ax_b2.transAxes,
-               ha="right", va="top", fontsize=5.5, color=TEAL, fontweight="bold",
+               ha="right", va="top", fontsize=6.0, color=TEAL, fontweight="bold",
                bbox=dict(facecolor="white", edgecolor="none", alpha=0.80, pad=0.10))
     fig.align_ylabels([ax_b1, ax_b2])
 
@@ -360,15 +378,15 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     for idx, vol in enumerate(v_ssa):
         ax_c.bar([x_pers], [vol], bottom=[y_bot], width=w_col, color=shades_pers[idx], edgecolor=CRIMSON, lw=0.72, zorder=3)
         if idx < 4:
-            ax_c.text(x_pers, y_bot + 0.5 * vol, f"{vol:.3f}", ha="center", va="center", fontsize=5.5, fontweight="bold", color="#7F1D1D", zorder=5)
+            ax_c.text(x_pers, y_bot + 0.5 * vol, f"{vol:.3f}", ha="center", va="center", fontsize=6.0, fontweight="bold", color="#7F1D1D", zorder=5)
         y_bot += vol
-    ax_c.text(x_pers, y_bot + 0.025, "top 4: 3×0.047 + 0.016\n8 pieces (1.000 m³)", ha="center", va="bottom",
-              fontsize=5.2, fontweight="bold", color=CRIMSON, linespacing=1.18)
+    ax_c.text(x_pers + 0.08, y_bot + 0.025, "top 4: 3×0.047 + 0.016\n8 pieces (1.000 m³)", ha="center", va="bottom",
+              fontsize=6.0, fontweight="bold", color=CRIMSON, linespacing=1.18)
 
     ax_c.bar([x_prop], [v_prop], width=w_col, color=TEAL, edgecolor="#0F172A", lw=0.80, zorder=3)
     ax_c.text(x_prop, 0.66, "1 intact\nblock\n1.000 m³", ha="center", va="center", fontsize=6.1, fontweight="bold", color="white", zorder=5, linespacing=1.2)
-    ax_c.text(x_prop, 0.25, f"Embedded:\n{m02_emb:.3f}/{m02_src:.3f}\nm² (100%)", ha="center", va="center", fontsize=4.95, color="#E6FFFA", zorder=5, linespacing=1.20)
-    ax_c.text(x_prop, v_prop + 0.025, f"{v_prop:.3f} m³", ha="center", va="bottom", fontsize=5.9, fontweight="bold", color=TEAL)
+    ax_c.text(x_prop, 0.25, f"Embedded:\n{m02_emb:.3f} m²\n(100% area)", ha="center", va="center", fontsize=6.0, color="#E6FFFA", zorder=5, linespacing=1.22)
+    ax_c.text(x_prop, v_prop + 0.025, f"{v_prop:.3f} m³", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL)
 
     ax_c.set_xlim(-0.46, 2.12)
     ax_c.set_ylim(0.0, 1.24)
@@ -377,25 +395,34 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     ax_c.set_yticks([0.0, 0.25, 0.50, 0.75, 1.00])
     ax_c.set_ylabel("Block volume (m³)")
 
-    # Compact monochrome 3D wireframe inset of open 3-face fracture (missing BCD)
+    # Clean 3D wireframe inset of open 3-face fracture (missing BCD)
     ins_c = ax_c.inset_axes([0.585, 0.14, 0.405, 0.62], projection="3d")
-    ins_c.set_facecolor("white")
+    ins_c.set_facecolor("none")
+    ins_c.set_axis_off()
+
+    # Draw uniform crisp 12-edge bounding cube (9 visible solid + 3 back dashed)
+    lo, hi = 0.15, 0.85
+    c_pts = [(x, y, z) for x in (lo, hi) for y in (lo, hi) for z in (lo, hi)]
+    cube_edges = [
+        (p, q) for i, p in enumerate(c_pts) for q in c_pts[i + 1 :]
+        if sum(abs(p[k] - q[k]) > 1e-9 for k in range(3)) == 1
+    ]
+    # For elev=22, azim=-48, camera looks from (+x, -y, +z), so back corner is (lo, hi, lo)
+    back_corner = (lo, hi, lo)
+    vis_segs = [[p, q] for p, q in cube_edges if back_corner not in (p, q)]
+    hid_segs = [[p, q] for p, q in cube_edges if back_corner in (p, q)]
+    ins_c.add_collection3d(Line3DCollection(hid_segs, colors="#64748B", linewidths=0.55, linestyles=":", alpha=0.65, zorder=1))
+    ins_c.add_collection3d(Line3DCollection(vis_segs, colors="#334155", linewidths=0.72, alpha=0.92, zorder=2))
+
     a, b, c, d = (0.25, 0.25, 0.25), (0.75, 0.25, 0.25), (0.25, 0.75, 0.25), (0.25, 0.25, 0.75)
-    ins_c.add_collection3d(Poly3DCollection([[a, c, b], [a, b, d], [a, d, c]], facecolors="#99F6E4", edgecolors="#0F172A", linewidths=0.62, alpha=0.84))
-    ins_c.add_collection3d(Line3DCollection(_polys_to_segments([np.asarray([b, c, d])]), colors=CRIMSON, linewidths=1.05, linestyles="--"))
-    ins_c.set_xlim(0.16, 0.84)
-    ins_c.set_ylim(0.16, 0.84)
-    ins_c.set_zlim(0.16, 0.84)
+    ins_c.add_collection3d(Poly3DCollection([[a, c, b], [a, b, d], [a, d, c]], facecolors="#99F6E4", edgecolors="#0F172A", linewidths=0.65, alpha=0.86, zorder=3))
+    ins_c.add_collection3d(Line3DCollection(_polys_to_segments([np.asarray([b, c, d])]), colors=CRIMSON, linewidths=1.10, linestyles="--", zorder=4))
+    ins_c.set_xlim(0.11, 0.89)
+    ins_c.set_ylim(0.11, 0.89)
+    ins_c.set_zlim(0.11, 0.89)
     ins_c.set_box_aspect((1, 1, 1))
     ins_c.view_init(elev=22, azim=-48)
-    ins_c.set_xticks([])
-    ins_c.set_yticks([])
-    ins_c.set_zticks([])
-    ins_c.xaxis.pane.fill = False
-    ins_c.yaxis.pane.fill = False
-    ins_c.zaxis.pane.fill = False
-    ins_c.grid(False)
-    ins_c.set_title("Open 3-face\n(BCD absent)", fontsize=5.6, pad=-2, color="#334155",
+    ins_c.set_title("Open 3-face\n(BCD absent)", fontsize=6.0, pad=-2, color="#334155",
                     bbox=dict(facecolor="white", edgecolor="none", alpha=0.92, pad=0.14))
 
     # ------------------------------------------------------------------
@@ -426,7 +453,7 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     for lbl, val, col, tcol in emb_segs:
         ax_d.bar([0.0], [val], bottom=[y_e], width=bw, color=col, edgecolor="#0F172A", lw=0.72, zorder=3)
         txt = f"{lbl}\n{val:.2f} m²"
-        ax_d.text(0.0, y_e + 0.5 * val, txt, ha="center", va="center", fontsize=5.8 if val >= 0.8 else 5.4,
+        ax_d.text(0.0, y_e + 0.5 * val, txt, ha="center", va="center", fontsize=6.0 if val >= 0.8 else 5.4,
                   fontweight="bold", color=tcol, zorder=5, linespacing=1.18)
         y_e += val
     ax_d.text(0.0, y_e + 0.06, f"{y_e:.2f} m²", ha="center", va="bottom", fontsize=6.4, fontweight="bold", color=TEAL)
@@ -436,7 +463,7 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
         ax_d.bar([1.0], [val], bottom=[y_x], width=bw, color=col, edgecolor=CRIMSON, lw=0.72, zorder=3)
         _add_vector_hatch_rect(ax_d, 1.0 - bw / 2.0, y_x, bw, val, color=CRIMSON, lw=0.58, alpha=0.72, spacing_in=0.056, zorder=4)
         txt = f"{lbl}\n{val:.2f} m²"
-        ax_d.text(1.0, y_x + 0.5 * val, txt, ha="center", va="center", fontsize=5.8 if val >= 0.8 else 5.3,
+        ax_d.text(1.0, y_x + 0.5 * val, txt, ha="center", va="center", fontsize=6.0 if val >= 0.8 else 5.3,
                   fontweight="bold", color="#7F1D1D", zorder=6, linespacing=1.18,
                   bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.14))
         y_x += val
@@ -445,9 +472,9 @@ def _render_fig10(data: dict, geom: dict) -> tuple[Path, Path]:
     src_tot = float(ab["totals"]["source_joint_area_m2"])
     res_tot = float(ab["totals"]["area_balance_residual_m2"])
     ax_d.text(1.0, 2.74, f"Source = {src_tot:.2f} m²\n{y_e:.2f} + {y_x:.2f} = {src_tot:.2f}",
-              ha="center", va="center", fontsize=5.7, color="#0F172A", linespacing=1.25)
+              ha="center", va="center", fontsize=6.0, color="#0F172A", linespacing=1.25)
     ax_d.text(1.0, 2.40, f"Residual = {res_tot:.2f} m²",
-              ha="center", va="center", fontsize=5.9, fontweight="bold", color=TEAL)
+              ha="center", va="center", fontsize=6.0, fontweight="bold", color=TEAL)
 
     ax_d.set_xticks([0.0, 1.0])
     ax_d.set_xticklabels(["Embedded\ninside rock", "Exterior\nexcluded"], fontsize=6.7)
