@@ -34,7 +34,7 @@
     ),
   ),
   affiliations: (
-    a: "Department of Resource and Environmental Engineering, Hanyang University, 222 Wangsimni-ro, Seongdong-gu, Seoul, South Korea",
+    a: "Department of Earth Resources and Environmental Engineering, Hanyang University, 222 Wangsimni-ro, Seongdong-gu, Seoul, South Korea",
     b: "KICT, Ilsan, South Korea",
     c: "Department of Civil Engineering, University of Minnesota, Duluth Campus, Duluth, MN 55812, USA",
   ),
@@ -54,7 +54,7 @@
 )
 
 #set par(spacing: 0.65em)   // 기본 1.75em → 0.8em~1.0em 정도가 일반 학술지 느낌
-                           // 
+//
 // 1. 인용문에서 바깥 괄호만 제거하는 함수
 #let bare-cite(key) = {
   show regex("^\(|\)$"): none
@@ -109,7 +109,7 @@ Existing 3D block-identification approaches fall broadly into three paradigms, e
 
 *Element–Block Assembling and Virtual-Grid Approaches (GeneralBlock / EAA / Meshing):* Pioneering work by #cite(<Yu2009>, form: "prose")—later implemented in the C++ package _GeneralBlock_ #cite(<Xia2015>)—established a generalized procedure for identifying 3D rock blocks formed by finite disc-shaped fractures around complex excavations by decomposing subdomains into elementary blocks and re-assembling them after restoring finite fracture extents. Building on this lineage, #cite(<Zheng2019>, form: "prose") eliminated fictitious surfaces via planar Boolean operations to construct regulated B-rep outer boundaries together with interior fracture boundaries not directly involved in block closure, enabling direct use in contact detection and hydraulic modeling. In parallel, virtual-grid meshing methods—building on the mesh-gridding approach of #cite(<Zhang2012>, form: "prose") and implemented in _GeoSMA-3D_ by #cite(<Yang2022>, form: "prose")—introduce orthogonal virtual planes to bound finite fracture extents and identify tunnel keyblocks, trading exact geometric boundary representation for mesh-controlled discretization. Our optional top-down BSP&Merge oracle respectfully builds on the subdivide-and-merge paradigm established by #cite(<Yu2009>, form: "prose") and #cite(<Zheng2019>, form: "prose"), serving specifically as an independent cross-verification reference for the non-grid bottom-up BRep engine.
 
-*Block Tracing Approach (BTA):* BTA methods directly construct an explicit B-Rep from intersection traces, face loops, and polyhedral shells #eg-cite(<Jafari2013>,<Tian2026>). #cite(<Jafari2013>, form: "prose") demonstrated that unsigned integer incidence matrices—counting edge and face uses (0 → 1 → 2) without orientation signs—combined with iterative regularization can extract 172,272 blocks efficiently on regular joint networks, concluding that explicit edge direction introduces unnecessary algorithmic complexity. While effective on clean, regularized inputs, our fault-injection and pinch-edge analyses (Sections~@sec:tracing and @sec:res_invariance) show that unsigned multiplicity counting cannot verify outward shell orientation versus inward cavities, cannot unambiguously partition multi-pair pinch edges where four or more half-edges meet, and provides no algebraic safeguard against subtle $10^(-16)$ rad floating-point defects that silently drop blocks while preserving total volume. Accordingly, directed half-edges represent *necessary complexity* rather than redundant bookkeeping when strict topological soundness is required.
+*Block Tracing Approach (BTA):* BTA methods directly construct an explicit B-Rep from intersection traces, face loops, and polyhedral shells #eg-cite(<Jafari2013>, <Tian2026>). #cite(<Jafari2013>, form: "prose") demonstrated that unsigned integer incidence matrices—counting edge and face uses (0 → 1 → 2) without orientation signs—combined with iterative regularization can extract 172,272 blocks efficiently on regular joint networks, concluding that explicit edge direction introduces unnecessary algorithmic complexity. While effective on clean, regularized inputs, our fault-injection and pinch-edge analyses (Sections~@sec:tracing and @sec:res_invariance) show that unsigned multiplicity counting cannot verify outward shell orientation versus inward cavities, cannot unambiguously partition multi-pair pinch edges where four or more half-edges meet, and provides no algebraic safeguard against subtle $10^(-16)$ rad floating-point defects that silently drop blocks while preserving total volume. Accordingly, directed half-edges represent *necessary complexity* rather than redundant bookkeeping when strict topological soundness is required.
 
 == Critical Verification Gaps and Separation of Concerns <sec:gaps>
 
@@ -478,8 +478,20 @@ To complement internal BRep/BSP&Merge cross-verification with an external refere
   [S1: T06 (1 μm slab)], [UnBlocks#super[gen] (default)], [2], [1.000000], [0.002], [Sliver filtered (minR=0.05)],
   [S1: tundemo\_204 (persist.)], [UnBlocks#super[gen] (r=40)], [747], [8,000.000], [1.203], [Exact 747 == 747],
   [S1: tundemo\_204 (persist.)], [Ours (BSP, no merge)], [747], [8,000.000], [0.645], [Exact 747 == 747],
-  [S2: Non-pen. disc ($r=0.2$)], [UnBlocks#super[gen] / Ours], [2 / 1], [1.000000], [0.001 / —], [Convex ext. vs. rock bridge],
-  [S2: tundemo\_204 (finite)], [Ours (BRep / BSP&Merge, Py)], [567], [8,000.000], [357.1 / 83.4], [−180 virtual cuts; 14/14 PASS],
+  [S2: Non-pen. disc ($r=0.2$)],
+  [UnBlocks#super[gen] / Ours],
+  [2 / 1],
+  [1.000000],
+  [0.001 / —],
+  [Convex ext. vs. rock bridge],
+
+  [S2: tundemo\_204 (finite)],
+  [Ours (BRep / BSP&Merge, Py)],
+  [567],
+  [8,000.000],
+  [357.1 / 83.4],
+  [−180 virtual cuts; 14/14 PASS],
+
   [S3: tundemo\_204 (+tunnel)], [UnBlocks#super[gen] (OBJ)], [1,103], [6,539.201], [4.575], [+356 wedges; no lineage],
   [S3: tundemo\_204 (+tunnel)], [Ours (OCCT, Py)], [557], [6,539.201], [3,494.3], [−10 net; role + lineage],
 )
@@ -498,7 +510,15 @@ Table @tab:feature_matrix situates the proposed framework qualitatively alongsid
   inset: 3.5pt,
   align: (left, center, center, center, center, center, center, center),
   stroke: (x, y) => 0.4pt + luma(160),
-  [*Method*], [*Non-Convex*], [*Rock Bridge*], [*No Snap Default*], [*Indep. Gate*], [*Excav. Lineage*], [*Bundle I/O*], [*Open Code*],
+  [*Method*],
+  [*Non-Convex*],
+  [*Rock Bridge*],
+  [*No Snap Default*],
+  [*Indep. Gate*],
+  [*Excav. Lineage*],
+  [*Bundle I/O*],
+  [*Open Code*],
+
   [#cite(<Yu2009>, form: "prose") / #bare-cite(<Xia2015>)], [Yes], [Yes], [—], [—], [—], [—], [No],
   [#cite(<Jafari2013>, form: "prose")], [Yes], [Limited#super[a]], [—], [—], [—], [—], [No],
   [#cite(<Boon2015>, form: "prose")], [Virt.#super[b]], [Virt.#super[b]], [LP], [—], [—], [—], [No],
