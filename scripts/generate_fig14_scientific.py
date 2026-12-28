@@ -338,7 +338,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_d = fig.add_subplot(gs[1, 1])
     outs = data["outcomes"]  # exact order: SUCCESS, FAIL, UNCERTAIN, UNSUPPORTED
     tot_n = int(data["total_outcomes"])
-    ax_d.set_title(f"(d) Diagnostic accuracy ({tot_n}/{tot_n} exact)", loc="left", fontsize=8.4, fontweight="bold", pad=6)
+    ax_d.set_title(f"(d) Diagnostic outcome census (n = {tot_n})", loc="left", fontsize=8.4, fontweight="bold", pad=6)
     row_labels = ["Valid", "Fault-inj.", "Near-tol.", "Out-of-scope"]
     col_labels = ["SUCCESS", "FAIL", "UNCERT.", "UNSUP."]
     diag_styles = [
@@ -373,7 +373,7 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_d.set_yticks(np.arange(n_cls) + 0.5)
     ax_d.set_yticklabels(row_labels, fontsize=6.0)
     ax_d.tick_params(length=0, pad=3)
-    ax_d.set_xlabel("Observed engine status (0 misclassifications)", fontsize=7.4, labelpad=4)
+    ax_d.set_xlabel("Observed engine status (conformance tally)", fontsize=7.4, labelpad=4)
     ax_d.set_ylabel("Input class", fontsize=7.6, labelpad=3)
 
     svg_path = IMG_DIR / "fig14_runtime_and_outcome_taxonomy.svg"
