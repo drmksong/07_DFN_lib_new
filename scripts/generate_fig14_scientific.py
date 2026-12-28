@@ -48,6 +48,7 @@ from rockblocks.domain.source import SourceModel
 OUT_DIR = REPO_ROOT / "out" / "paper_verification"
 RUNS_DIR = OUT_DIR / "fig14_sci_runs"
 IMG_DIR = REPO_ROOT / "05. FinJointDFN" / "typst" / "images"
+M2_STAGE_PROFILE = OUT_DIR / "brep_k26_stage_profile.json"
 
 NAVY = "#1B4965"
 TEAL = "#0F766E"
@@ -171,15 +172,25 @@ def _collect_data() -> dict:
         }
     )
 
-    # Verified detailed M2 k = 26 stage timing log (from 2026-12-17 bisect k=26 run, total 364.3 s)
-    m2_stages = [
-        {"stage": "Verification", "time_s": 219.17},
-        {"stage": "Block tracing", "time_s": 62.76},
-        {"stage": "Vertices & edges", "time_s": 29.34},
-        {"stage": "Shell grouping", "time_s": 24.33},
-        {"stage": "Face tracing", "time_s": 15.86},
-        {"stage": "Intersections & other", "time_s": 12.82},
-    ]
+    profile = json.loads(M2_STAGE_PROFILE.read_text(encoding="utf-8"))
+    m2_stages = profile["stages"]
+    expected_stages = (
+        "Verification",
+        "Block tracing",
+        "Vertices & edges",
+        "Shell grouping",
+        "Face tracing",
+        "Intersections & other",
+    )
+    if tuple(stage["stage"] for stage in m2_stages) != expected_stages:
+        raise ValueError(f"Unexpected stage profile order in {M2_STAGE_PROFILE}")
+    if any(
+        not isinstance(stage.get("time_s"), (int, float)) or stage["time_s"] < 0
+        for stage in m2_stages
+    ):
+        raise ValueError(f"Invalid stage duration in {M2_STAGE_PROFILE}")
+    if abs(sum(stage["time_s"] for stage in m2_stages) - float(profile["total_s"])) > 1e-6:
+        raise ValueError(f"Stage durations do not sum to total_s in {M2_STAGE_PROFILE}")
 
     # End-to-end pipeline stage comparison (from paper_pipeline_manifest.json)
     end_to_end = {
@@ -305,30 +316,30 @@ def _render_fig14(data: dict) -> tuple[Path, Path]:
     ax_b.set_xlabel("Stage wall-clock time (s)")
 
     # ------------------------------------------------------------------
-    # (c) End-to-end pipeline comparison (tundemo_204 + OCCT carving)
+    # (c) Post-reconstruction pipeline comparison (tundemo_204 + OCCT)
     # ------------------------------------------------------------------
     ax_c = fig.add_subplot(gs[1, 0])
     _clean_axes(ax_c)
-    ax_c.set_title("(c) End-to-end pipeline time (k = 26)", loc="left", fontsize=8.4, fontweight="bold", pad=6)
+    ax_c.set_title("(c) Post-reconstruction time (k = 26)", loc="left", fontsize=8.4, fontweight="bold", pad=6)
     e2e = data["end_to_end"]
-    cats = ["Reconstruct", "OCCT\ncarving", "Export / VTK\n& metrics"]
-    t_m1 = [e2e["reconstruct"]["m1_s"], e2e["occt_carving"]["m1_s"], e2e["export_vtk_metrics"]["m1_s"]]
-    t_m2 = [e2e["reconstruct"]["m2_s"], e2e["occt_carving"]["m2_s"], e2e["export_vtk_metrics"]["m2_s"]]
+    cats = ["OCCT carving\n(cut only)", "Post-carve\n14-check verify", "Export / VTK\n& metrics"]
+    t_m1 = [e2e["occt_carving"]["m1_cut_only_s"], e2e["occt_carving"]["m1_post_verify_s"], e2e["export_vtk_metrics"]["m1_s"]]
+    t_m2 = [e2e["occt_carving"]["m2_cut_only_s"], e2e["occt_carving"]["m2_post_verify_s"], e2e["export_vtk_metrics"]["m2_s"]]
     x_e = np.arange(len(cats))
     w = 0.35
     ax_c.set_yscale("log")
     ax_c.bar(x_e - w / 2, t_m1, width=w, color=TEAL, edgecolor="#0F172A", lw=0.65, label="BSP&Merge (oracle)", zorder=3)
     ax_c.bar(x_e + w / 2, t_m2, width=w, color=NAVY, edgecolor="#0F172A", lw=0.65, label="BRep (primary)", zorder=3)
     for xi, v1, v2 in zip(x_e, t_m1, t_m2):
-        ax_c.text(xi - w / 2, v1 * 1.18, f"{v1:.0f}s" if v1 >= 20 else f"{v1:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL)
-        ax_c.text(xi + w / 2, v2 * 1.18, f"{v2:.0f}s" if v2 >= 20 else f"{v2:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=NAVY)
-    ax_c.set_ylim(1, 140000)
+        ax_c.text(xi - w / 2, v1 * 1.18, f"{v1:.0f}s" if v1 >= 100 else f"{v1:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=TEAL)
+        ax_c.text(xi + w / 2, v2 * 1.18, f"{v2:.0f}s" if v2 >= 100 else f"{v2:.1f}s", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=NAVY)
+    ax_c.set_ylim(1, 25000)
     ax_c.set_xticks(x_e)
-    ax_c.set_xticklabels(cats, fontsize=6.4)
+    ax_c.set_xticklabels(cats, fontsize=6.2)
     ax_c.set_yticks([1, 10, 100, 1000, 10000])
     ax_c.set_ylabel("Wall-clock time (s)")
     ax_c.legend(loc="upper right", fontsize=6.0, frameon=True, facecolor="white", edgecolor="#CBD5E1", borderpad=0.20)
-    ax_c.text(0.03, 0.94, "At k = 26 (567 blks):\nBSP&Merge 4.3× recon.\n2.6× carving", transform=ax_c.transAxes,
+    ax_c.text(0.03, 0.94, "BRep 1.13× faster stage\n(14.8% fewer faces)\n97.5% = Python re-verify", transform=ax_c.transAxes,
               ha="left", va="top", fontsize=6.0, fontweight="bold", color=TEAL,
               bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.08))
 

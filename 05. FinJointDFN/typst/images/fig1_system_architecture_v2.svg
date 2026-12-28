@@ -19,7 +19,7 @@
       <rect x="129" y="62.5" width="108" height="34" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
       <circle cx="138" cy="71.3" r="2.6" fill="#1B8A8A" stroke="#126363" stroke-width="0.5"/>
       <text x="144" y="73.5" font-size="7.1" font-weight="bold" fill="#111827">Normalization Policy</text>
-      <text x="135" y="83.6" font-size="6.6" fill="#1F2937">Zero snapping (default)</text>
+      <text x="135" y="83.6" font-size="6.6" fill="#1F2937">No repair snap (default)</text>
       <text x="135" y="92.0" font-size="6.6" fill="#1F2937">Opt-in repair &amp; origin shift</text>
     </g>
     <polygon points="122.70,102.80 129.30,102.80 129.30,107.80 133.00,107.80 126.00,113.20 119.00,107.80 122.70,107.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>

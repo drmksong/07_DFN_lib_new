@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 import importlib.util
 import math
 import sys
+from time import perf_counter
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -39,6 +40,14 @@ class OcctAvailability:
     ocp_available: bool
     cadquery_available: bool
     message: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExistingFaceSource:
+    normal: np.ndarray
+    centroid: np.ndarray
+    source_ids: tuple[SourceId, ...]
+    parent_object_refs: tuple[str, ...]
 
 
 def occt_availability() -> OcctAvailability:
@@ -257,6 +266,10 @@ def _shell_to_cadquery(
     shell_id: object,
     *,
     length_unit: str = "m",
+    shells_by_id: dict[int, object] | None = None,
+    faces_by_id: dict[int, object] | None = None,
+    edges_by_id: dict[int, object] | None = None,
+    vertices_by_id: dict[int, np.ndarray] | None = None,
 ):
     cq = _load_cadquery()
     if cq is None:
@@ -267,26 +280,29 @@ def _shell_to_cadquery(
     if unit_scale is None:
         raise ValueError(f"Unsupported length unit: {length_unit}")
 
-    shell = next(
-        (
-            item
-            for item in candidate.shells
-            if int(item.shell_id) == int(shell_id)
-        ),
-        None,
-    )
+    if shells_by_id is None:
+        shells_by_id = {int(item.shell_id): item for item in candidate.shells}
+    shell = shells_by_id.get(int(shell_id))
     if shell is None:
         raise ValueError(f"Unknown shell {int(shell_id)}")
 
-    edges = {
+    edges = edges_by_id or {
         int(edge.edge_id): edge
         for edge in candidate.arrangement.network.edges
     }
-    vertices = {
-        int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64) * unit_scale
-        for vertex in candidate.arrangement.network.vertices.vertices
-    }
-    faces = {
+    if vertices_by_id is None:
+        vertices = {
+            int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64) * unit_scale
+            for vertex in candidate.arrangement.network.vertices.vertices
+        }
+    elif unit_scale == 1.0:
+        vertices = vertices_by_id
+    else:
+        vertices = {
+            vertex_id: np.asarray(point, dtype=np.float64) * unit_scale
+            for vertex_id, point in vertices_by_id.items()
+        }
+    faces = faces_by_id or {
         int(face.face_id): face
         for face in candidate.arrangement.faces
     }
@@ -333,11 +349,19 @@ def candidate_block_to_cadquery(
     block: BlockCandidate,
     *,
     length_unit: str = "m",
+    shells_by_id: dict[int, object] | None = None,
+    faces_by_id: dict[int, object] | None = None,
+    edges_by_id: dict[int, object] | None = None,
+    vertices_by_id: dict[int, np.ndarray] | None = None,
 ):
     outer = _shell_to_cadquery(
         candidate,
         block.outer_shell_id,
         length_unit=length_unit,
+        shells_by_id=shells_by_id,
+        faces_by_id=faces_by_id,
+        edges_by_id=edges_by_id,
+        vertices_by_id=vertices_by_id,
     )
     result = outer
     for cavity_id in block.cavity_shell_ids:
@@ -345,6 +369,10 @@ def candidate_block_to_cadquery(
             candidate,
             cavity_id,
             length_unit=length_unit,
+            shells_by_id=shells_by_id,
+            faces_by_id=faces_by_id,
+            edges_by_id=edges_by_id,
+            vertices_by_id=vertices_by_id,
         )
         result = result.cut(cavity)
     if not result.isValid():
@@ -467,22 +495,24 @@ def _face_wire_points(
 def _face_loop_points(
     candidate: CandidateBlockSystem,
     face_id: object,
+    *,
+    faces_by_id: dict[int, object] | None = None,
+    edges_by_id: dict[int, object] | None = None,
+    vertices_by_id: dict[int, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, ...]:
-    face = next(
-        (
-            item
+    if faces_by_id is None:
+        faces_by_id = {
+            int(item.face_id): item
             for item in candidate.arrangement.faces
-            if int(item.face_id) == int(face_id)
-        ),
-        None,
-    )
+        }
+    face = faces_by_id.get(int(face_id))
     if face is None:
         return ()
-    vertices = {
+    vertices = vertices_by_id or {
         int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64)
         for vertex in candidate.arrangement.network.vertices.vertices
     }
-    edges = {
+    edges = edges_by_id or {
         int(edge.edge_id): edge
         for edge in candidate.arrangement.network.edges
     }
@@ -497,10 +527,59 @@ def _face_loop_points(
     return tuple(points)
 
 
+def _precompute_existing_face_sources(
+    candidate: CandidateBlockSystem,
+    *,
+    faces_by_id: dict[int, object] | None = None,
+    edges_by_id: dict[int, object] | None = None,
+    vertices_by_id: dict[int, np.ndarray] | None = None,
+) -> tuple[ExistingFaceSource, ...]:
+    if faces_by_id is None:
+        faces_by_id = {
+            int(face.face_id): face
+            for face in candidate.arrangement.faces
+        }
+    if edges_by_id is None:
+        edges_by_id = {
+            int(edge.edge_id): edge
+            for edge in candidate.arrangement.network.edges
+        }
+    if vertices_by_id is None:
+        vertices_by_id = {
+            int(vertex.vertex_id): np.asarray(vertex.xyz, dtype=np.float64)
+            for vertex in candidate.arrangement.network.vertices.vertices
+        }
+
+    descriptors: list[ExistingFaceSource] = []
+    for face in candidate.arrangement.faces:
+        existing_points = _face_loop_points(
+            candidate,
+            face.face_id,
+            faces_by_id=faces_by_id,
+            edges_by_id=edges_by_id,
+            vertices_by_id=vertices_by_id,
+        )
+        if len(existing_points) < 3:
+            continue
+        existing_normal = _newell_normal(existing_points)
+        if existing_normal is None:
+            continue
+        descriptors.append(
+            ExistingFaceSource(
+                normal=existing_normal,
+                centroid=np.mean(np.vstack(existing_points), axis=0),
+                source_ids=tuple(face.source.source_ids),
+                parent_object_refs=tuple(face.source.parent_object_refs),
+            )
+        )
+    return tuple(descriptors)
+
+
 def _existing_face_source(
     candidate: CandidateBlockSystem,
     points: Sequence[np.ndarray],
     tolerance: float,
+    existing_face_sources: Sequence[ExistingFaceSource] | None = None,
 ) -> tuple[tuple[SourceId, ...], tuple[str, ...]]:
     normal = _newell_normal(tuple(points))
     if normal is None:
@@ -509,25 +588,17 @@ def _existing_face_source(
             ("P4-02-excavation-free-face",),
         )
     centroid = np.mean(np.vstack(points), axis=0)
-    for face in candidate.arrangement.faces:
-        existing_points = _face_loop_points(candidate, face.face_id)
-        if len(existing_points) < 3:
-            continue
-        existing_normal = _newell_normal(existing_points)
-        if existing_normal is None:
-            continue
-        dot = abs(float(np.dot(normal, existing_normal)))
-        existing_centroid = np.mean(
-            np.vstack(existing_points),
-            axis=0,
-        )
+    if existing_face_sources is None:
+        existing_face_sources = _precompute_existing_face_sources(candidate)
+    for existing in existing_face_sources:
+        dot = abs(float(np.dot(normal, existing.normal)))
         plane_residual = abs(
-            float(np.dot(existing_normal, centroid - existing_centroid))
+            float(np.dot(existing.normal, centroid - existing.centroid))
         )
         if dot >= 1.0 - tolerance and plane_residual <= 10.0 * tolerance:
             return (
-                tuple(face.source.source_ids),
-                tuple(face.source.parent_object_refs),
+                existing.source_ids,
+                existing.parent_object_refs,
             )
     return (
         (SourceId("EXCAVATION_FREE_FACE"),),
@@ -540,6 +611,7 @@ def _extract_occt_shell_faces(
     original: CandidateBlockSystem,
     *,
     tolerance: float,
+    existing_face_sources: Sequence[ExistingFaceSource] | None = None,
 ):
     from rockblocks.excavation.carving import ChunkFace
 
@@ -616,6 +688,7 @@ def _extract_occt_shell_faces(
             original,
             outer_points,
             tolerance,
+            existing_face_sources=existing_face_sources,
         )
         chunks.append(
             ChunkFace(
@@ -639,6 +712,7 @@ def _extract_occt_residual_shells(
     original: CandidateBlockSystem,
     *,
     tolerance: float,
+    existing_face_sources: Sequence[ExistingFaceSource] | None = None,
 ):
     from OCP.TopAbs import TopAbs_SHELL
     from OCP.TopExp import TopExp_Explorer
@@ -649,7 +723,12 @@ def _extract_occt_residual_shells(
     shell_chunks: list[PolyhedronChunk] = []
     while shell_explorer.More():
         ocp_shell = TopoDS.Shell(shell_explorer.Current())
-        faces = _extract_occt_shell_faces(ocp_shell, original, tolerance=tolerance)
+        faces = _extract_occt_shell_faces(
+            ocp_shell,
+            original,
+            tolerance=tolerance,
+            existing_face_sources=existing_face_sources,
+        )
         if faces:
             shell_chunks.append(PolyhedronChunk(faces=faces))
         shell_explorer.Next()
@@ -659,6 +738,7 @@ def _extract_occt_residual_shells(
             residual_solid.wrapped,
             original,
             tolerance=tolerance,
+            existing_face_sources=existing_face_sources,
         )
         if not faces:
             return None, ()
@@ -859,6 +939,10 @@ def verify_occt_cut_components(
                 candidate,
                 block,
                 length_unit=length_unit,
+                shells_by_id=shells_by_id,
+                faces_by_id=faces_by_id,
+                edges_by_id=edges_by_id,
+                vertices_by_id=vertices_by_id,
             )
             cut_shape = _ocp_cut(block_shape, excavation_shape)
             if not _ocp_validate(cut_shape):
@@ -916,6 +1000,7 @@ def carve_with_occt(
             "INVALID_CONFIGURATION",
             "validated and request inputs must not be None",
         )
+    carve_started = perf_counter()
     try:
         from rockblocks.excavation.service import (
             align_excavation_solid_to_working,
@@ -967,6 +1052,12 @@ def carve_with_occt(
         edges_by_id = {
             int(e.edge_id): e for e in candidate.arrangement.network.edges
         }
+        existing_face_sources = _precompute_existing_face_sources(
+            candidate,
+            faces_by_id=faces_by_id,
+            edges_by_id=edges_by_id,
+            vertices_by_id=vertices_by_id,
+        )
         total_blocks = len(candidate.blocks)
         for block_idx, block in enumerate(candidate.blocks, start=1):
             if total_blocks >= 10 and (block_idx == 1 or block_idx % 25 == 0 or block_idx == total_blocks):
@@ -1006,6 +1097,10 @@ def carve_with_occt(
                     candidate,
                     block,
                     length_unit="m",
+                    shells_by_id=shells_by_id,
+                    faces_by_id=faces_by_id,
+                    edges_by_id=edges_by_id,
+                    vertices_by_id=vertices_by_id,
                 )
                 cut_shape = _ocp_cut(block_shape, excavation_shape)
             except (RuntimeError, TypeError, ValueError) as exc:
@@ -1049,6 +1144,7 @@ def carve_with_occt(
                     residual_solid,
                     candidate,
                     tolerance=tolerance,
+                    existing_face_sources=existing_face_sources,
                 )
                 if outer_chunk is None:
                     continue
@@ -1117,12 +1213,14 @@ def carve_with_occt(
             cavities_already_inward=True,
             canonicalize_axis_aligned=False,
         )
-        return OperationResult.ok(
-            ExcavationCandidateResult(
-                candidate_system=candidate_result_system,
-                lineage=tuple(lineage),
-            )
+        result = ExcavationCandidateResult(
+            candidate_system=candidate_result_system,
+            lineage=tuple(lineage),
+            stage_durations_s=(
+                ("carve_with_occt", perf_counter() - carve_started),
+            ),
         )
+        return OperationResult.ok(result)
     except (RuntimeError, TypeError, ValueError) as exc:
         return _failed(
             "OCCT_CUT_REVERSE_CONVERSION_FAILED",

@@ -222,7 +222,7 @@ def build_svg() -> str:
     p.append(
         f'<text x="{W/2:.2f}" y="{fby+13.5}" font-family="{FONT}" font-size="8.0" font-weight="700" '
         f'fill="{NAVY}" text-anchor="middle">'
-        f'Zero-Snapping Input Preservation (Default) &amp; Policy-Guarded Opt-In Repair</text>'
+        f'Explicit Input Preservation (Opt-In Repair Disabled) &amp; Policy-Guarded Repair</text>'
     )
     p.append(
         f'<text x="{W/2:.2f}" y="{fby+27.0}" font-family="{FONT}" font-size="6.6" font-weight="500" '

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from collections.abc import Sequence
+from time import perf_counter
 from uuid import uuid4
 import json
 
@@ -704,6 +705,7 @@ def excavate_and_validate(
         request,
         context,
     )
+    post_carve_started = perf_counter()
     candidate_manifest_ref = context.artifact_store.write_json(
         "excavation_manifest.json",
         {
@@ -717,6 +719,11 @@ def excavate_and_validate(
                 else None
             ),
             "diagnostics": _diagnostic_payload(candidate_result.diagnostics),
+            "stage_durations_s": dict(
+                candidate_result.value.stage_durations_s
+                if candidate_result.value is not None
+                else ()
+            ),
         },
     )
     if not candidate_result.is_success or candidate_result.value is None:
@@ -917,6 +924,10 @@ def excavate_and_validate(
                 for entry in candidate_result.value.lineage
             ],
             "embedding": embedding is not None,
+            "stage_durations_s": {
+                **dict(candidate_result.value.stage_durations_s),
+                "post_carve_validation": perf_counter() - post_carve_started,
+            },
         },
     )
     return OperationResult.ok(

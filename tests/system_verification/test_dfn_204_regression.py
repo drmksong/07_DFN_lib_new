@@ -8,6 +8,7 @@ import pytest
 from rockblocks import (
     JsonModelReader,
     create_paper_run_config,
+    occt_available,
     run_paper_experiment,
 )
 from rockblocks.api.public import reconstruct
@@ -36,13 +37,16 @@ def test_regression_dead_end_joint_degree2_edge_vertex(tmp_path: Path) -> None:
 
 
 def test_regression_example_tundemo_204_full_26_joints_and_tunnel(tmp_path: Path) -> None:
-    """Full 26-joint multi-disc DFN + 38-sided tunnel must reconstruct, carve, and export."""
+    """Full 26-joint multi-disc DFN + 38-sided concave tunnel must reconstruct, carve via OCCT, and export."""
+    if not occt_available():
+        pytest.skip("OCCT/CadQuery backend is required for concave 38-sided tunnel carving")
     assert _EXAMPLE_204.exists()
     out_dir = tmp_path / "out_204"
     res = run_paper_experiment(
         _EXAMPLE_204,
         create_paper_run_config(),
         output_directory=out_dir,
+        occt_excavation=True,
         export_result_bundle=True,
     )
     assert res.status == OperationStatus.SUCCESS, f"Diagnostics: {res.diagnostics}"

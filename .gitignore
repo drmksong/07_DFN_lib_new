@@ -20,6 +20,11 @@ venv/
 __pycache__/
 dist/
 out/
+!out/
+out/*
+!out/paper_verification/
+out/paper_verification/*
+!out/paper_verification/brep_k26_stage_profile.json
 src_dlo/out/
 dlo_demo/
 

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="465.84pt" height="320.00pt" viewBox="0 0 465.84 320.00" font-family="Arial, Helvetica, sans-serif">
+  <rect x="0" y="0" width="465.84" height="320.00" fill="#FFFFFF"/>
+  <g id="title">
+    <text x="232.92" y="14.2" text-anchor="middle" font-size="10.2" font-weight="bold" fill="#111827">Figure 1: Overall System Architecture &amp; Dual-Method Verification Pipeline</text>
+  </g>
+  <g id="panel_a">
+    <rect x="4.0" y="22.0" width="244.0" height="294.0" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+    <rect x="4.0" y="22.0" width="244.0" height="19" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+    <text x="126.00" y="34.5" text-anchor="middle" font-size="8.4" font-weight="bold" fill="#111827">Panel (a) Dual-Path Block Reconstruction</text>
+    <g id="stage1_input">
+      <rect x="10" y="47" width="232" height="55" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
+      <text x="126" y="57.2" text-anchor="middle" font-size="7.7" font-weight="bold" fill="#111827">1. Input &amp; Policy-Controlled Normalization</text>
+      <rect x="15" y="62.5" width="108" height="34" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <circle cx="24" cy="71.3" r="2.6" fill="#4A7EC7" stroke="#244675" stroke-width="0.5"/>
+      <text x="30" y="73.5" font-size="7.1" font-weight="bold" fill="#111827">Geometry Input</text>
+      <text x="21" y="83.6" font-size="6.6" fill="#1F2937">Domain Ω &amp; finite planar</text>
+      <text x="21" y="92.0" font-size="6.6" fill="#1F2937">polygonal fractures J</text>
+      <rect x="129" y="62.5" width="108" height="34" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <circle cx="138" cy="71.3" r="2.6" fill="#1B8A8A" stroke="#126363" stroke-width="0.5"/>
+      <text x="144" y="73.5" font-size="7.1" font-weight="bold" fill="#111827">Normalization Policy</text>
+      <text x="135" y="83.6" font-size="6.6" fill="#1F2937">No repair snap (default)</text>
+      <text x="135" y="92.0" font-size="6.6" fill="#1F2937">Opt-in repair &amp; origin shift</text>
+    </g>
+    <polygon points="122.70,102.80 129.30,102.80 129.30,107.80 133.00,107.80 126.00,113.20 119.00,107.80 122.70,107.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
+    <g id="stage2_dual">
+      <rect x="10" y="114" width="232" height="124" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
+      <text x="126" y="124.2" text-anchor="middle" font-size="7.1" font-weight="bold" fill="#111827">2. Reconstruction (BRep Primary; BSP&amp;Merge Oracle)</text>
+      <rect x="15" y="129.5" width="105" height="102.5" rx="4" fill="#F3F8FE" stroke="#3D70B2" stroke-width="0.9"/>
+      <rect x="15" y="129.5" width="105" height="23.5" rx="4" fill="#DCE9FA" stroke="#3D70B2" stroke-width="0.9"/>
+      <rect x="15" y="148" width="105" height="5" fill="#DCE9FA"/>
+      <line x1="15" y1="153" x2="120" y2="153" stroke="#3D70B2" stroke-width="0.7"/>
+      <text x="67.5" y="140.0" text-anchor="middle" font-size="7.3" font-weight="bold" fill="#1E4E8C">BRep (Primary)</text>
+      <text x="67.5" y="149.2" text-anchor="middle" font-size="6.4" font-style="italic" fill="#3D70B2">Bottom-Up B-Rep Tracing</text>
+      <text x="20.5" y="165.0" font-size="6.55" fill="#1F2937">• 2D projection &amp; CCW faces</text>
+      <text x="20.5" y="174.8" font-size="6.55" fill="#1F2937">• 3D right-turn stitching</text>
+      <text x="20.5" y="184.6" font-size="6.55" fill="#1F2937">• Pinch/slit multi-pair split</text>
+      <text x="20.5" y="194.4" font-size="6.55" fill="#1F2937">• Multi-shell grouping &amp;</text>
+      <text x="25.0" y="204.2" font-size="6.55" fill="#1F2937">dead-end edge masking</text>
+      <rect x="19.5" y="213.5" width="96" height="14" rx="2.5" fill="#E5EFFC" stroke="#8DB3E2" stroke-width="0.65"/>
+      <text x="67.5" y="222.8" text-anchor="middle" font-size="6.15" font-weight="bold" fill="#1E4E8C">Risk: open shell / trace loss</text>
+      <rect x="132" y="129.5" width="105" height="102.5" rx="4" fill="#F0FAFA" stroke="#1B8A8A" stroke-width="0.9" stroke-dasharray="3.5,2"/>
+      <rect x="132" y="129.5" width="105" height="23.5" rx="4" fill="#D5EFEF" stroke="#1B8A8A" stroke-width="0.9" stroke-dasharray="3.5,2"/>
+      <rect x="132" y="148" width="105" height="5" fill="#D5EFEF"/>
+      <line x1="132" y1="153" x2="237" y2="153" stroke="#1B8A8A" stroke-width="0.7" stroke-dasharray="3,2"/>
+      <text x="184.5" y="140.0" text-anchor="middle" font-size="6.85" font-weight="bold" fill="#126363">BSP&amp;Merge (Oracle)</text>
+      <text x="184.5" y="149.2" text-anchor="middle" font-size="6.1" font-style="italic" fill="#1B8A8A">Top-Down BSP + Cell Merge</text>
+      <text x="137.5" y="165.0" font-size="6.55" fill="#1F2937">• Supporting-plane BSP</text>
+      <text x="137.5" y="174.8" font-size="6.55" fill="#1F2937">• Exact convex cell split</text>
+      <text x="137.5" y="184.6" font-size="6.55" fill="#1F2937">• Coplanar finite-extent</text>
+      <text x="142.0" y="194.4" font-size="6.55" fill="#1F2937">coverage &amp; cell merge</text>
+      <text x="137.5" y="204.2" font-size="6.55" fill="#1F2937">• Independent data structure</text>
+      <rect x="136.5" y="213.5" width="96" height="14" rx="2.5" fill="#E0F2F2" stroke="#76BDBD" stroke-width="0.65"/>
+      <text x="184.5" y="222.8" text-anchor="middle" font-size="6.15" font-weight="bold" fill="#126363">Risk: over- / under-merge</text>
+      <circle cx="126" cy="182" r="7.2" fill="#FFFFFF" stroke="#334E68" stroke-width="0.8"/>
+      <text x="126" y="184.4" text-anchor="middle" font-size="8.0" font-weight="bold" fill="#334E68">↔</text>
+    </g>
+    <polygon points="122.70,238.80 129.30,238.80 129.30,243.80 133.00,243.80 126.00,249.20 119.00,243.80 122.70,243.80" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
+    <g id="stage3_crosscheck">
+      <rect x="10" y="250" width="232" height="60" rx="4" fill="#F8FAFC" stroke="#334E68" stroke-width="0.85" stroke-dasharray="3.5,2"/>
+      <rect x="10" y="250" width="232" height="14.5" rx="4" fill="#E6EEF8" stroke="#334E68" stroke-width="0.75" stroke-dasharray="3.5,2"/>
+      <rect x="10" y="260.5" width="232" height="4" fill="#E6EEF8"/>
+      <line x1="10" y1="264.5" x2="242" y2="264.5" stroke="#334E68" stroke-width="0.6" stroke-dasharray="3,2"/>
+      <text x="126" y="260.0" text-anchor="middle" font-size="6.9" font-weight="bold" fill="#1E4E8C">3. Optional Cross-Check (P<tspan dy="1.4" font-size="4.8">BRep</tspan><tspan dy="-1.4"> ↔ P</tspan><tspan dy="1.4" font-size="4.8">BSP</tspan><tspan dy="-1.4" dx="1.8">Parity)</tspan></text>
+      <text x="17" y="276.2" font-size="6.5" fill="#1F2937">• 1:1 block bijection: |P<tspan dy="1.3" font-size="4.6">BRep</tspan><tspan dy="-1.3">| = |P</tspan><tspan dy="1.3" font-size="4.6">BSP</tspan><tspan dy="-1.3">|, volume, centroid, AABB</tspan></text>
+      <text x="17" y="287.2" font-size="6.65" fill="#1F2937">• Boundary-role area parity (exterior / joint / free face)</text>
+      <text x="17" y="298.2" font-size="6.65" fill="#1F2937">• Orthogonal modes catch trace &amp; merge defects (e.g., k = 23)</text>
+    </g>
+  </g>
+  <g id="bridge_arrow">
+    <polygon points="248.60,106.90 256.00,106.90 256.00,103.60 261.20,110.00 256.00,116.40 256.00,113.10 248.60,113.10" fill="#4A7EC7" stroke="#244675" stroke-width="0.75" stroke-linejoin="round"/>
+  </g>
+  <g id="panel_b">
+    <rect x="262.0" y="22.0" width="200.0" height="294.0" fill="#FFFFFF" stroke="#2B3E50" stroke-width="1.0"/>
+    <rect x="262.0" y="22.0" width="200.0" height="19" fill="#E4EDF7" stroke="#2B3E50" stroke-width="1.0"/>
+    <text x="362.00" y="34.5" text-anchor="middle" font-size="8.4" font-weight="bold" fill="#111827">Panel (b) Verification &amp; Engineering Outputs</text>
+    <g id="stage4_verification">
+      <rect x="268" y="47" width="188" height="125" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
+      <text x="362" y="57.2" text-anchor="middle" font-size="7.7" font-weight="bold" fill="#111827">4. Independent 4-Pillar Verification Gate</text>
+      <rect x="273" y="62.5" width="87" height="34.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <text x="277.0" y="73.0" font-size="6.0" font-weight="bold" fill="#1E4E8C">P1: Input &amp; Geometry (3)</text>
+      <text x="277.0" y="83.0" font-size="6.15" fill="#1F2937">Finite polygons, frames,</text>
+      <text x="277.0" y="91.5" font-size="6.15" fill="#1F2937">tolerance &amp; scale bounds</text>
+      <rect x="364" y="62.5" width="87" height="34.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <text x="368.0" y="73.0" font-size="6.0" font-weight="bold" fill="#1E4E8C">P2: Topology &amp; Closure (3)</text>
+      <text x="368.0" y="83.0" font-size="6.15" fill="#1F2937">2-manifold, Euler (g ≥ 0),</text>
+      <text x="368.0" y="91.5" font-size="6.15" fill="#1F2937">edge-cancellation bucket</text>
+      <rect x="273" y="101.0" width="87" height="34.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <text x="277.0" y="111.5" font-size="6.0" font-weight="bold" fill="#1E4E8C">P3: Block Validity (3)</text>
+      <text x="277.0" y="121.5" font-size="6.15" fill="#1F2937">Watertight shells, positive</text>
+      <text x="277.0" y="130.0" font-size="6.15" fill="#1F2937">volume, cavity containment</text>
+      <rect x="364" y="101.0" width="87" height="34.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <text x="368.0" y="111.5" font-size="6.0" font-weight="bold" fill="#1E4E8C">P4: Global Integrity (5)</text>
+      <text x="368.0" y="121.5" font-size="6.15" fill="#1F2937">Zero overlap, no gaps,</text>
+      <text x="368.0" y="130.0" font-size="6.15" fill="#1F2937">ΣV = V(Ω) + 1:1 bijection</text>
+      <text x="362" y="144.6" text-anchor="middle" font-size="6.3" font-weight="bold" fill="#334E68">14 Checks + Fault-Injection Audit → 4-Way Gate:</text>
+      <rect x="273.0" y="149.2" width="39.0" height="16.5" rx="8.25" fill="#E6F4EA" stroke="#2F855A" stroke-width="0.75"/>
+      <text x="292.50" y="159.7" text-anchor="middle" font-size="6.0" font-weight="bold" fill="#1B5E3A">SUCCESS</text>
+      <rect x="315.0" y="149.2" width="26.0" height="16.5" rx="8.25" fill="#FDECEC" stroke="#C53030" stroke-width="0.75"/>
+      <text x="328.00" y="159.7" text-anchor="middle" font-size="6.0" font-weight="bold" fill="#9B2C2C">FAIL</text>
+      <rect x="344.0" y="149.2" width="47.0" height="16.5" rx="8.25" fill="#FEF5E7" stroke="#B7791F" stroke-width="0.75"/>
+      <text x="367.50" y="159.7" text-anchor="middle" font-size="6.0" font-weight="bold" fill="#8A530B">UNCERTAIN</text>
+      <rect x="394.0" y="149.2" width="57.0" height="16.5" rx="8.25" fill="#EDF2F7" stroke="#4A5568" stroke-width="0.75"/>
+      <text x="422.50" y="159.7" text-anchor="middle" font-size="6.0" font-weight="bold" fill="#2D3748">UNSUPPORTED</text>
+    </g>
+    <polygon points="358.70,173.00 365.30,173.00 365.30,180.60 369.00,180.60 362.00,186.00 355.00,180.60 358.70,180.60" fill="#2F855A" stroke="#1C593B" stroke-width="0.75" stroke-linejoin="round"/>
+    <text x="372.5" y="181.8" font-size="6.6" font-weight="bold" fill="#1B5E3A">Approved (SUCCESS)</text>
+    <g id="stage5_outputs">
+      <rect x="268" y="187" width="188" height="93" rx="5" fill="#EBF2FA" stroke="#334E68" stroke-width="0.9"/>
+      <text x="362" y="197.2" text-anchor="middle" font-size="7.7" font-weight="bold" fill="#111827">5. Post-Approval Engineering Pipeline</text>
+      <rect x="273" y="202.0" width="178" height="22.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <circle cx="281.5" cy="209.6" r="2.5" fill="#1B8A8A" stroke="#126363" stroke-width="0.5"/>
+      <text x="287.5" y="211.8" font-size="6.85" font-weight="bold" fill="#111827">5a. Fracture Re-Embedding</text>
+      <text x="279.5" y="220.6" font-size="6.25" fill="#4B5563">EmbeddedFracturePatch (area pres. = 1.0)</text>
+      <rect x="273" y="227.5" width="178" height="22.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <circle cx="281.5" cy="235.1" r="2.5" fill="#4A7EC7" stroke="#244675" stroke-width="0.5"/>
+      <text x="287.5" y="237.3" font-size="6.85" font-weight="bold" fill="#111827">5b. OCCT Excavation &amp; Lineage</text>
+      <text x="279.5" y="246.1" font-size="6.25" fill="#4B5563">Concave carving, free faces, parent–child ID</text>
+      <rect x="273" y="253.0" width="178" height="22.5" rx="4" fill="#F7F9FC" stroke="#7B8B9E" stroke-width="0.7"/>
+      <circle cx="281.5" cy="260.6" r="2.5" fill="#334E68" stroke="#1F2937" stroke-width="0.5"/>
+      <text x="287.5" y="262.8" font-size="6.85" font-weight="bold" fill="#111827">5c. Solver Serialization (p4.v1)</text>
+      <text x="279.5" y="271.6" font-size="6.25" fill="#4B5563">manifest (SHA-256), model.json, geometry.npz</text>
+    </g>
+    <g id="panel_b_summary">
+      <rect x="268" y="285" width="188" height="25" rx="4" fill="#F8FAFC" stroke="#334E68" stroke-width="0.8"/>
+      <text x="362" y="295.2" text-anchor="middle" font-size="6.25" fill="#111827"><tspan font-weight="bold">Output:</tspan> Verified geometric ground truth for</text>
+      <text x="362" y="304.4" text-anchor="middle" font-size="6.25" fill="#1F2937">Layer-2 solver conditioning.</text>
+    </g>
+  </g>
+</svg>

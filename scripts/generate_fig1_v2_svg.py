@@ -143,7 +143,7 @@ def build_svg() -> str:
     add(f'      <rect x="129" y="62.5" width="108" height="34" rx="4" fill="{SUB_FILL}" stroke="{SUB_STROKE}" stroke-width="0.7"/>')
     add(f'      <circle cx="138" cy="71.3" r="2.6" fill="{M1_STROKE}" stroke="{M1_DARK}" stroke-width="0.5"/>')
     add(f'      <text x="144" y="73.5" font-size="7.1" font-weight="bold" fill="{NAVY}">Normalization Policy</text>')
-    add(f'      <text x="135" y="83.6" font-size="6.6" fill="{BODY}">Zero snapping (default)</text>')
+    add(f'      <text x="135" y="83.6" font-size="6.6" fill="{BODY}">No repair snap (default)</text>')
     add(f'      <text x="135" y="92.0" font-size="6.6" fill="{BODY}">Opt-in repair &amp; origin shift</text>')
     add('    </g>')
 

@@ -50,6 +50,7 @@ class BlockLineageEntry:
 class ExcavationCandidateResult:
     candidate_system: CandidateBlockSystem
     lineage: tuple[BlockLineageEntry, ...]
+    stage_durations_s: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

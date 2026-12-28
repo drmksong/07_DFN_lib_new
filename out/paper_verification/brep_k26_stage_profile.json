@@ -1,0 +1,32 @@
+{
+  "run_date": "2026-12-17",
+  "source": "verified BRep k=26 bisect/full-run stage timing log",
+  "method": "wall-clock stage timings",
+  "total_s": 364.28,
+  "stages": [
+    {
+      "stage": "Verification",
+      "time_s": 219.17
+    },
+    {
+      "stage": "Block tracing",
+      "time_s": 62.76
+    },
+    {
+      "stage": "Vertices & edges",
+      "time_s": 29.34
+    },
+    {
+      "stage": "Shell grouping",
+      "time_s": 24.33
+    },
+    {
+      "stage": "Face tracing",
+      "time_s": 15.86
+    },
+    {
+      "stage": "Intersections & other",
+      "time_s": 12.82
+    }
+  ]
+}

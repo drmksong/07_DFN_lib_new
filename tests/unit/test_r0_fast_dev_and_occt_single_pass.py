@@ -113,6 +113,34 @@ def test_r0_carve_with_occt_single_cut_per_block(
     assert cut_calls == len(validated.candidate_system.blocks)
 
 
+def test_r0_existing_face_source_precompute_preserves_matching(
+    tmp_path: Path,
+) -> None:
+    recon = reconstruct(
+        reference_case("T02"),
+        system_config(),
+        output_directory=tmp_path / "t02_source_cache",
+    )
+    assert recon.validated_system is not None
+    candidate = recon.validated_system.candidate_system
+    cached = occt_carving._precompute_existing_face_sources(candidate)
+
+    for face in candidate.arrangement.faces:
+        points = occt_carving._face_loop_points(candidate, face.face_id)
+        if len(points) < 3:
+            continue
+        assert occt_carving._existing_face_source(
+            candidate,
+            points,
+            1e-9,
+            existing_face_sources=cached,
+        ) == occt_carving._existing_face_source(
+            candidate,
+            points,
+            1e-9,
+        )
+
+
 def test_r0_run_paper_experiment_with_fast_verify(tmp_path: Path) -> None:
     model_path = tmp_path / "mini_model.json"
     model_path.write_text(
