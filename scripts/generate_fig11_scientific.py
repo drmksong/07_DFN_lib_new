@@ -283,7 +283,7 @@ def _render_fig11(data: dict) -> tuple[Path, Path]:
     ax_a.text(
         0.03, 0.62,
         f"Order/repr. invariance ({data['total_invariance_trials']} trials):\n"
-        "max |ΔV| = 0.0 m³, 100% match\n(see Table 2)",
+        "max |ΔV| = 0.0 m³, 100% match\n(see Table 3)",
         transform=ax_a.transAxes, ha="left", va="center", fontsize=6.0,
         color=TEAL, fontweight="bold", linespacing=1.22,
         bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.10),
