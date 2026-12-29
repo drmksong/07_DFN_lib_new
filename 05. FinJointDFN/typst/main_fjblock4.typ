@@ -593,12 +593,24 @@ This study presented a verification-oriented framework for 3D polyhedral rock bl
 
 Separating strict input-preserving reconstruction from independent verification prevents silent topological corruption before models reach downstream discontinuum or block-based solvers, while pairing directed half-edges with orthogonal oracle auditing catches subtle $10^(-16)$ rad pinch-edge defects that scalar volume conservation misses. Key limitations of the current prototype include the Python verification-predicate runtime bottleneck (60.2% of pre-excavation BRep runtime and 97.5% of the post-excavation stage at $k = 26$, whereas pure OCCT Boolean carving takes only 19.8 s), the absence of a higher-density ($k > 50$) crossover benchmark quantifying BSP&Merge's intermediate cell explosion, and restriction to finite planar polygonal inputs. Future work will address (i) native-code (C++/Rust) acceleration of verification predicates for large-scale stochastic DFNs, (ii) higher-density BRep/BSP&Merge scalability crossover experiments, (iii) direct analytical handling of curved fracture boundaries (e.g., UEDs) without polygonal approximation, and (iv) optional Layer 2 solver adapters integrating small-block merging and convex sub-meshing for coupled hydro-mechanical excavation simulations.
 
-= Acknowledgements
+#heading(numbering: none)[CRediT Authorship Contribution Statement]
+
+*M.K. Song:* Conceptualization, Methodology, Software, Validation, Formal analysis, Visualization, Writing – original draft. *J.K. Lee:* Methodology, Validation, Writing – review & editing. *C. Carranza-Torres:* Conceptualization, Formal analysis, Writing – review & editing. *Sean S.W. Lee:* Supervision, Project administration, Writing – review & editing.
+
+#heading(numbering: none)[Declaration of Competing Interest]
+
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+#heading(numbering: none)[Funding]
+
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+#heading(numbering: none)[Acknowledgements]
 
 The authors gratefully acknowledge Prof. Jaejoon Song and Prof. Ki-Bok Min of Seoul National University, as well as Youngjin Shin, Juhwi Lim, and Jaehoon Jeong of Hyundai Engineering & Construction (Hyundai E&C), for generously providing the tundemo\_204 fracture-network and tunnel dataset used in this study.
 
-= Code and Data Availability
+#heading(numbering: none)[Code and Data Availability]
 
-The source code, automated verification suites (UT-\*, SV-\*, and `pytest` regression tests), benchmark definitions (T00–T06 and tundemo\_204), and scripts reproducing all figures, spatial parity checks (`scripts/verify_spatial_parity_204.py`), and p4.v1 bundles in this study are hosted publicly at `https://github.com/drmksong/07_DFN_lib_new` (software license and archived release tag to be finalized upon publication).
+The source code, automated verification suites (UT-\*, SV-\*, and `pytest` regression tests), benchmark definitions (T00–T06 and tundemo\_204), and scripts reproducing all figures, spatial parity checks (`scripts/verify_spatial_parity_204.py`), and p4.v1 bundles in this study are publicly available under the MIT License at `https://github.com/drmksong/FJN-RockBlock` (release tag `v1.0.0`).
 
 #bibliography("latex/refs.bib", style: "latex/apa.csl")

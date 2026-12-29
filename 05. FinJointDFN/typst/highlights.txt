@@ -1,0 +1,5 @@
+- Input-preserving BRep engine reconstructs 3D blocks from finite fractures.
+- Independent 14-check gate separates valid, failed, uncertain, unsupported.
+- BRep and BSP&Merge achieve 1,442/1,442 exact neighbor parity on real DFN.
+- Post-verification OCCT carving keeps lineage and 99 exposed tunnel blocks.
+- Open-source MIT code and SHA-256 p4.v1 bundles ensure reproducibility.
