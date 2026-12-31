@@ -1,0 +1,16 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(Eigen3 NO_MODULE)
+find_dependency(nlohmann_json)
+find_dependency(ZLIB)
+
+set(ROCKBLOCKS_WITH_OCCT @ROCKBLOCKS_WITH_OCCT@)
+if(ROCKBLOCKS_WITH_OCCT)
+  find_dependency(OpenCASCADE)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/rockblocksTargets.cmake")
+
+check_required_components(rockblocks)

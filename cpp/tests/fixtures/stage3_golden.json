@@ -1,0 +1,29 @@
+{
+  "tundemo_204": {
+    "edge_cleanup": {
+      "active_surfaces": 32,
+      "active_edges": 19332
+    },
+    "face_tracing": {
+      "faces": 4469
+    },
+    "face_cleanup": {
+      "active_face_ids": 4469,
+      "excluded_face_ids": 0,
+      "unresolved_face_ids": 0
+    },
+    "block_tracing": {
+      "items": 567
+    },
+    "shell_grouping": {
+      "shells": 567
+    },
+    "region_classification": {
+      "shells": 567,
+      "blocks": 567
+    },
+    "interfaces": {
+      "items": 1942
+    }
+  }
+}

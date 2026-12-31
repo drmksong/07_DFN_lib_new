@@ -33,3 +33,30 @@ dlo_demo/
 
 # 5. 예외 처리하기 (앞에 '!'를 붙이면 이 파일은 무시하지 않고 추적함)
 !important.log
+
+# 6. C++ / CMake / Ninja 컴파일 및 빌드 산출물 제외
+cpp/build*/
+cpp/install*/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+*.o
+*.obj
+*.d
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pch
+*.gch
+*.pdb
+*.dSYM/
