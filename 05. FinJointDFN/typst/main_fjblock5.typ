@@ -615,6 +615,6 @@ The authors gratefully acknowledge Prof. Jaejoon Song and Prof. Ki-Bok Min of Se
 
 #heading(numbering: none)[Code and Data Availability]
 
-The native C++20 library (dual-mode header-only and static library with automated GoogleTest suites), benchmark definitions (T00–T06, Tunnel-26 / archived dataset `tundemo_204`, and $k = 54$), and companion verification tools (including spatial-parity auditing and p4.v1 bundle serialization) are publicly available under the MIT License at `https://github.com/drmksong/FJN-RockBlock` (release tag `v1.0.0`).
+The native C++20 library (header-only library with standalone CLI and automated GoogleTest suites), benchmark definitions (T00–T06, Tunnel-26 / archived dataset `tundemo_204`, and $k = 54$), and companion verification tools (including spatial-parity auditing and p4.v1 bundle serialization) are publicly available under the MIT License at `https://github.com/drmksong/FJN-RockBlock` (release tag `v1.0.0`).
 
 #bibliography("latex/refs.bib", style: "latex/apa.csl")
