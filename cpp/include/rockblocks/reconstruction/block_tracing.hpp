@@ -363,6 +363,13 @@ class EdgeCancellationBucket {
     return std::min(edge_id, edge->second->reverse_edge_id);
   }
 
+  ROCKBLOCKS_INLINE void reset() {
+    used_face_uses_.clear();
+    positive_sources_.clear();
+    negative_sources_.clear();
+    balance_.clear();
+  }
+
   ROCKBLOCKS_INLINE OperationResult<std::monostate> add_face_use(
       const FaceUse& face_use,
       const FaceArrangement& arrangement) {
@@ -381,6 +388,12 @@ class EdgeCancellationBucket {
               "Face use references an unknown face",
               Severity::Error)});
     }
+    return add_face_use(face_use, *face_it);
+  }
+
+  ROCKBLOCKS_INLINE OperationResult<std::monostate> add_face_use(
+      const FaceUse& face_use,
+      const FacePatch& face) {
     const block_tracing_detail::UseKey key =
         block_tracing_detail::use_key(face_use);
     if (!used_face_uses_.insert(key).second) {
@@ -394,7 +407,7 @@ class EdgeCancellationBucket {
     }
     std::map<EdgeId, std::set<int>> seen_in_face;
     std::vector<std::pair<EdgeId, int>> pending;
-    for (EdgeId edge_id : face_it->outer_loop.edge_ids) {
+    for (EdgeId edge_id : face.outer_loop.edge_ids) {
       const std::optional<EdgeId> base = base_edge_id(edge_id);
       if (!base.has_value()) {
         return OperationResult<std::monostate>::fail(
@@ -1225,42 +1238,61 @@ BlockTracer::trace_shells(
           grid_size);
   std::vector<Shell> shells;
   std::size_t output_face_use_id = 0;
-  while (!remaining.empty()) {
-    using FaceUseGeometryKey = std::tuple<
-        block_tracing_detail::SequenceKey,
-        int,
-        block_tracing_detail::CoordinateKey>;
-    std::vector<std::pair<FaceUseGeometryKey, FaceUse>>
-        keyed;
-    for (const auto& [key, use] : remaining) {
-      static_cast<void>(key);
-      const FaceUseGeometryKey geometry =
-          block_tracing_detail::face_use_key(
-              use,
-              lookup,
-              grid_size,
-              quantized);
-      if (std::get<0>(geometry).index() >
-          1) {
-        return OperationResult<std::vector<Shell>>::fail(
-            OperationStatus::Failed,
-            {geometry_detail::diagnostic(
-                "INVALID_EDGE_INCIDENCE",
-                "reconstruction.block_tracing",
-                "Face use has degenerate key or repeated vertex",
-                Severity::Error)});
-      }
-      keyed.emplace_back(geometry, use);
+
+  // Precompute and sort all face-use geometry keys once (O(F log F) instead of O(shells * F log F)).
+  using FaceUseGeometryKey = std::tuple<
+      block_tracing_detail::SequenceKey,
+      int,
+      block_tracing_detail::CoordinateKey>;
+  std::vector<std::pair<FaceUseGeometryKey, FaceUse>> sorted_keyed;
+  sorted_keyed.reserve(remaining.size());
+  for (const auto& [key, use] : remaining) {
+    static_cast<void>(key);
+    const FaceUseGeometryKey geometry =
+        block_tracing_detail::face_use_key(
+            use,
+            lookup,
+            grid_size,
+            quantized);
+    if (std::get<0>(geometry).index() > 1) {
+      return OperationResult<std::vector<Shell>>::fail(
+          OperationStatus::Failed,
+          {geometry_detail::diagnostic(
+              "INVALID_EDGE_INCIDENCE",
+              "reconstruction.block_tracing",
+              "Face use has degenerate key or repeated vertex",
+              Severity::Error)});
     }
-    std::sort(keyed.begin(), keyed.end(), [](const auto& first,
-                                              const auto& second) {
-      return first.first < second.first;
-    });
-    const auto minimum = keyed.front().first;
+    sorted_keyed.emplace_back(geometry, use);
+  }
+  std::sort(sorted_keyed.begin(), sorted_keyed.end(),
+            [](const auto& first, const auto& second) {
+              return first.first < second.first;
+            });
+
+  // Construct EdgeCancellationBucket once outside the shell loop (O(E) instead of O(shells * E)).
+  EdgeCancellationBucket bucket(
+      cleanup.arrangement.network,
+      allow_multi_pair);
+
+  std::size_t seed_cursor = 0;
+  while (!remaining.empty()) {
+    while (seed_cursor < sorted_keyed.size() &&
+           !remaining.contains(
+               block_tracing_detail::use_key(sorted_keyed[seed_cursor].second))) {
+      ++seed_cursor;
+    }
+    if (seed_cursor >= sorted_keyed.size()) {
+      break;
+    }
+    const auto& minimum = sorted_keyed[seed_cursor].first;
     std::vector<FaceUse> minimum_uses;
-    for (const auto& [key, use] : keyed) {
-      if (key == minimum) {
-        minimum_uses.push_back(use);
+    for (std::size_t k = seed_cursor;
+         k < sorted_keyed.size() && sorted_keyed[k].first == minimum;
+         ++k) {
+      if (remaining.contains(
+              block_tracing_detail::use_key(sorted_keyed[k].second))) {
+        minimum_uses.push_back(sorted_keyed[k].second);
       }
     }
     if (minimum_uses.size() != 1) {
@@ -1288,9 +1320,7 @@ BlockTracer::trace_shells(
                   : Severity::Error)});
     }
     FaceUse current = minimum_uses.front();
-    EdgeCancellationBucket bucket(
-        cleanup.arrangement.network,
-        allow_multi_pair);
+    bucket.reset();
     std::vector<FaceUse> shell_uses;
     std::set<block_tracing_detail::UseKey> used;
     std::set<FaceId> used_face_ids;
@@ -1311,10 +1341,20 @@ BlockTracer::trace_shells(
       used.insert(current_key);
       used_face_ids.insert(current.face_id);
       shell_uses.push_back(current);
+      const auto face_ptr_it = lookup.faces.find(current.face_id);
+      if (face_ptr_it == lookup.faces.end()) {
+        return OperationResult<std::vector<Shell>>::fail(
+            OperationStatus::Failed,
+            {geometry_detail::diagnostic(
+                "INVALID_EDGE_INCIDENCE",
+                "reconstruction.edge_cancellation",
+                "Face use references an unknown face",
+                Severity::Error)});
+      }
       const auto added =
           bucket.add_face_use(
               current,
-              cleanup.arrangement);
+              *face_ptr_it->second);
       if (!added.succeeded()) {
         return OperationResult<std::vector<Shell>>::fail(
             added.status,
